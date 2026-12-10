@@ -16,5 +16,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends docker-ce-cli docker-buildx-plugin \
  && rm -rf /var/lib/apt/lists/*
 
+# 서비스 빌드용 JDK 25: 공식 Temurin 이미지에서 JDK 디렉터리만 복사
+# /usr/lib/jvm 아래에 두면 Gradle toolchain이 자동으로 탐지
+COPY --from=eclipse-temurin:25-jdk /opt/java/openjdk /usr/lib/jvm/temurin-25-jdk
+
 # 실행은 일반 사용자로 진행
 USER jenkins
