@@ -1,0 +1,39 @@
+name: Add and validate Jira issue key in PR title
+
+on:
+  workflow_call:
+
+permissions:
+  pull-requests: write
+
+jobs:
+  update-title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the PR title against the branch issue key
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          # ERP is the current Jira project key. SCRUM is its previous key.
+          jira_issue_pattern='(ERP|SCRUM)-[0-9]+'
+          issue_key=$(printf '%s\n' "$HEAD_BRANCH" | sed -nE "s@^([^/]+/)*($jira_issue_pattern)([-/].*)?\$@\2@p")
+          if [[ -z "$issue_key" ]]; then
+            exit 0
+          fi
+
+          endpoint="repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}"
+          title=$(gh api "$endpoint" --jq '.title')
+          expected_prefix="[$issue_key] "
+          if [[ "$title" == "$expected_prefix"* ]]; then
+            exit 0
+          fi
+
+          if printf '%s\n' "$title" | grep -Eq "(^|[^[:alnum:]])$jira_issue_pattern([^[:alnum:]]|\$)"; then
+            printf '::error::PR title must start with [%s] followed by a space to match the head branch.\n' "$issue_key"
+            exit 1
+          fi
+
+          gh api --method PATCH "$endpoint" --raw-field "title=$expected_prefix$title" --silent
