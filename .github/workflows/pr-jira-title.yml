@@ -1,4 +1,4 @@
-name: Add Jira issue key to PR title
+name: Add and validate Jira issue key in PR title
 
 on:
   workflow_call:
@@ -10,7 +10,7 @@ jobs:
   update-title:
     runs-on: ubuntu-latest
     steps:
-      - name: Prefix the PR title with the branch issue key
+      - name: Check the PR title against the branch issue key
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -24,8 +24,14 @@ jobs:
 
           endpoint="repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}"
           title=$(gh api "$endpoint" --jq '.title')
-          if printf '%s\n' "$title" | grep -Eq '(^|[^[:alnum:]])[A-Z][A-Z0-9]*-[0-9]+([^[:alnum:]]|$)'; then
+          expected_prefix="[$issue_key] "
+          if [[ "$title" == "$expected_prefix"* ]]; then
             exit 0
           fi
 
-          gh api --method PATCH "$endpoint" --raw-field "title=[$issue_key] $title" --silent
+          if printf '%s\n' "$title" | grep -Eq '(^|[^[:alnum:]])[A-Z][A-Z0-9]*-[0-9]+([^[:alnum:]]|$)'; then
+            printf '::error::PR title must start with [%s] followed by a space to match the head branch.\n' "$issue_key"
+            exit 1
+          fi
+
+          gh api --method PATCH "$endpoint" --raw-field "title=$expected_prefix$title" --silent
