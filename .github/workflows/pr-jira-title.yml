@@ -17,7 +17,9 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
-          issue_key=$(printf '%s\n' "$HEAD_BRANCH" | sed -nE 's@^([^/]+/)*([A-Z][A-Z0-9]*-[0-9]+)([-/].*)?$@\2@p')
+          # ERP is the current Jira project key. SCRUM is its previous key.
+          jira_issue_pattern='(ERP|SCRUM)-[0-9]+'
+          issue_key=$(printf '%s\n' "$HEAD_BRANCH" | sed -nE "s@^([^/]+/)*($jira_issue_pattern)([-/].*)?\$@\2@p")
           if [[ -z "$issue_key" ]]; then
             exit 0
           fi
@@ -29,7 +31,7 @@ jobs:
             exit 0
           fi
 
-          if printf '%s\n' "$title" | grep -Eq '(^|[^[:alnum:]])[A-Z][A-Z0-9]*-[0-9]+([^[:alnum:]]|$)'; then
+          if printf '%s\n' "$title" | grep -Eq "(^|[^[:alnum:]])$jira_issue_pattern([^[:alnum:]]|\$)"; then
             printf '::error::PR title must start with [%s] followed by a space to match the head branch.\n' "$issue_key"
             exit 1
           fi
