@@ -1,0 +1,15 @@
+name: Add and validate Jira issue key in PR title
+
+on:
+  pull_request:
+    types: [opened, edited]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  update-title:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action == 'opened' || github.event.changes.title != null)
+    uses: ./.github/workflows/pr-jira-title.yml
