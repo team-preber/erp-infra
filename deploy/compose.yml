@@ -21,10 +21,23 @@ x-client-env: &client-env
   EUREKA_URL: http://erp-discovery:8761/eureka/
   JWT_PUBLIC_KEY_LOCATION: file:/keys/public.pem
 
+# JVM 서비스 공통 헬스체크: 10초마다 확인, 5초 안에 응답이 없으면 실패, 연속 3번 실패하면 unhealthy
+# 기동 후 120초 동안의 실패는 횟수에 넣지 않음(JVM 기동 시간)
+# 이미지에 curl이 없어도 되도록 bash의 /dev/tcp로 /actuator/health를 호출하고
+# 응답 본문이 {"status":"UP" 으로 시작하는지 확인함
+x-health: &health
+  interval: 10s
+  timeout: 5s
+  retries: 3
+  start_period: 120s
+
 services:
   erp-discovery:
     <<: *app
     image: ${ECR_REGISTRY}/erp-discovery:${DISCOVERY_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8761 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^{\"status\":\"UP\"' <&3"]
     mem_limit: 384m
     memswap_limit: 384m
     environment:
@@ -37,6 +50,9 @@ services:
   erp-gateway:
     <<: *app
     image: ${ECR_REGISTRY}/erp-gateway:${GATEWAY_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^{\"status\":\"UP\"' <&3"]
     mem_limit: 512m
     memswap_limit: 512m
     environment:
@@ -49,6 +65,9 @@ services:
   erp-user:
     <<: *app
     image: ${ECR_REGISTRY}/erp-user:${USER_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^{\"status\":\"UP\"' <&3"]
     environment:
       <<: *client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_user?sslmode=require
@@ -68,6 +87,9 @@ services:
   erp-item:
     <<: *app
     image: ${ECR_REGISTRY}/erp-item:${ITEM_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8082 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^{\"status\":\"UP\"' <&3"]
     environment:
       <<: *client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_item?sslmode=require
@@ -82,6 +104,9 @@ services:
   erp-inventory:
     <<: *app
     image: ${ECR_REGISTRY}/erp-inventory:${INVENTORY_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8083 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^{\"status\":\"UP\"' <&3"]
     environment:
       <<: *client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_inventory?sslmode=require
@@ -98,6 +123,9 @@ services:
   erp-procurement:
     <<: *app
     image: ${ECR_REGISTRY}/erp-procurement:${PROCUREMENT_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8084 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^{\"status\":\"UP\"' <&3"]
     environment:
       <<: *client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_procurement?sslmode=require
@@ -115,6 +143,9 @@ services:
   erp-sales:
     <<: *app
     image: ${ECR_REGISTRY}/erp-sales:${SALES_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8085 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^{\"status\":\"UP\"' <&3"]
     environment:
       <<: *client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_sales?sslmode=require
