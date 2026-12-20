@@ -1,0 +1,31 @@
+# 측정 서버 Prometheus 설정
+# EKS 지표는 클러스터 안 에이전트(eks-agent/values.yaml)가 밀어 넣으므로 여기서 긁지 않음
+# k6 결과도 k6가 밀어 넣음 (scripts/run-k6.sh)
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # 측정 서버 자신 (부하 발생기가 병목이 아닌지 확인)
+  - job_name: loadtest-node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          env: loadtest
+
+  # EC2 MVP 앱 서버 (deploy/compose.yml의 node-exporter, cadvisor)
+  # 주소는 앱 서버의 VPC 내부 IP. 앱 서버 보안 그룹에서 측정 서버만 허용
+  - job_name: mvp-node
+    static_configs:
+      - targets: ["10.0.23.53:9100"]
+        labels:
+          env: ec2
+  - job_name: mvp-cadvisor
+    static_configs:
+      - targets: ["10.0.23.53:9338"]
+        labels:
+          env: ec2

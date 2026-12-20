@@ -181,3 +181,38 @@ services:
       - /opt/erp/certbot-www:/var/www/certbot:ro
     depends_on:
       - erp-gateway
+
+  # 성능 측정용 지표 수집기 (측정 서버 erp-loadtest의 Prometheus가 VPC 내부 IP로 긁어 감)
+  # 보안 그룹에서 9100, 9338은 측정 서버에서만 허용
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    restart: unless-stopped
+    mem_limit: 64m
+    command:
+      - --path.rootfs=/host
+    pid: host
+    ports:
+      - "9100:9100"
+    volumes:
+      - /:/host:ro,rslave
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    restart: unless-stopped
+    mem_limit: 128m
+    # 컨테이너별 CPU, 메모리만 필요해 수집 항목과 주기를 줄여 앱 서버 부담을 낮춤
+    command:
+      - --housekeeping_interval=15s
+      - --docker_only=true
+      - --store_container_labels=false
+      - --disable_metrics=percpu,sched,tcp,udp,disk,diskIO,hugetlb,referenced_memory,cpu_topology,resctrl
+    ports:
+      - "9338:8080"
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro

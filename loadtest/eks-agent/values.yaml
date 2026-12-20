@@ -1,0 +1,60 @@
+# EKS(erp-prod) 지표를 측정 서버(erp-loadtest) Prometheus로 보내는 수집 에이전트
+# prometheus-community/prometheus 차트를 에이전트 모드로 설치: 클러스터 안에서 긁어서 바로 밀어 보내고 저장하지 않음
+# 설치:
+#   helm upgrade --install eks-agent prometheus-community/prometheus --version 31.3.1 \
+#     -n monitoring --create-namespace -f loadtest/eks-agent/values.yaml
+# 수집 대상: 노드와 컨테이너 CPU, 메모리(kubelet, cAdvisor), 파드 수와 HPA(kube-state-metrics), 노드(node-exporter)
+
+server:
+  # 에이전트 모드: 로컬 저장, 규칙 평가, 화면 없이 수집과 전송만
+  defaultFlagsOverride:
+    - --config.file=/etc/config/prometheus.yml
+    - --agent
+    - --storage.agent.path=/data
+    - --web.enable-lifecycle
+  extraFlags: []
+  retention: ""
+  persistentVolume:
+    enabled: false
+  global:
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    evaluation_interval: 15s
+    # 측정 서버에서 EKS 지표를 구분하는 라벨
+    external_labels:
+      env: eks
+      cluster: erp-prod
+  remoteWrite:
+    # 측정 서버(erp-loadtest)의 VPC 내부 IP. 측정 서버 보안 그룹에서 VPC 대역만 9090 허용
+    - url: http://10.0.17.131:9090/api/v1/write
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+# 에이전트 모드는 규칙과 알림을 쓰지 않음
+serverFiles:
+  prometheus.yml:
+    rule_files: []
+  alerting_rules.yml: {}
+  recording_rules.yml: {}
+
+alertmanager:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+configmapReload:
+  prometheus:
+    enabled: false
+
+kube-state-metrics:
+  enabled: true
+prometheus-node-exporter:
+  enabled: true
+
+# 쿠버네티스 API 서버 지표는 측정에 필요 없어 끔 (양이 많음)
+scrapeConfigs:
+  kubernetes-api-servers:
+    enabled: false
