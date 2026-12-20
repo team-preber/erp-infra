@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 서비스 하나를 Helm으로 EKS에 배포(없으면 설치, 있으면 롤링 교체)하고 준비될 때까지 기다림
+# 새 파드가 5분 안에 준비되지 않으면 이전 릴리스로 되돌리고 실패로 끝남 (Jenkins 빌드도 실패)
 # 사용법: k8s/scripts/deploy.sh <서비스> <이미지 태그> [helm 추가 인자...]
 #   예: k8s/scripts/deploy.sh user 61e7c1020c14
 # 서비스: gateway, user, item, inventory, procurement, sales, web
@@ -21,4 +22,5 @@ helm upgrade --install "erp-$svc" "$K8S_DIR/charts/erp-service" \
   -f "$values" \
   --set image.tag="$tag" \
   --wait --timeout 5m \
+  --rollback-on-failure \
   "$@"
