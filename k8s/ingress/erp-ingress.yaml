@@ -8,11 +8,10 @@ metadata:
   annotations:
     # ALB가 노드를 거치지 않고 파드 IP로 바로 보냄
     alb.ingress.kubernetes.io/target-type: ip
-    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
-    # HTTPS 인증서(ACM)가 발급되면 위 listen-ports를 지우고 아래 주석을 풀어 사용
-    # alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-northeast-2:825651620648:certificate/b0b5971a-75b9-4491-badc-548c874baa42
-    # alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
-    # alb.ingress.kubernetes.io/ssl-redirect: "443"
+    # HTTPS는 ACM 인증서(hyundaiparts.org, www.hyundaiparts.org)로 ALB에서 처리하고 HTTP는 HTTPS로 넘김
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-northeast-2:825651620648:certificate/b0b5971a-75b9-4491-badc-548c874baa42
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
 spec:
   ingressClassName: alb
   rules:
