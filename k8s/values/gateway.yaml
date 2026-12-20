@@ -1,0 +1,7 @@
+name: erp-gateway
+port: 8080
+
+service:
+  annotations:
+    # ALB 대상 그룹 헬스체크 경로
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness

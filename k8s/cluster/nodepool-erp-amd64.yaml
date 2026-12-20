@@ -1,0 +1,39 @@
+# 서비스 파드용 노드 풀
+# 이미지가 Jenkins(x86)에서 빌드한 amd64 전용이라 amd64 노드만 사용
+# 파드가 늘면 노드를 추가하고, 비거나 덜 쓰이는 노드는 1분 뒤 정리
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: erp-amd64
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: eks.amazonaws.com
+        kind: NodeClass
+        name: private
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand"]
+        - key: eks.amazonaws.com/instance-category
+          operator: In
+          values: ["c", "m", "r"]
+        - key: eks.amazonaws.com/instance-generation
+          operator: Gt
+          values: ["5"]
+        - key: eks.amazonaws.com/instance-cpu
+          operator: In
+          values: ["2", "4", "8"]
+        # flex 인스턴스는 CPU 성능이 기준치 위에서 제한되므로 부하 시연 결과가 흔들리지 않게 제외
+        - key: eks.amazonaws.com/instance-family
+          operator: NotIn
+          values: ["c7i-flex", "c8i-flex", "m7i-flex", "m8i-flex", "r8i-flex"]
+  limits:
+    cpu: "32"
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 1m

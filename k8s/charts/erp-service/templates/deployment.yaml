@@ -1,0 +1,125 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "erp-service.name" . }}
+  labels:
+    {{- include "erp-service.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "erp-service.selectorLabels" . | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        {{- include "erp-service.labels" . | nindent 8 }}
+      {{- if .Values.configFiles }}
+      annotations:
+        # 설정 파일이 바뀌면 파드를 다시 만듦
+        checksum/config: {{ toYaml .Values.configFiles | sha256sum }}
+      {{- end }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      # 같은 서비스 파드를 두 AZ에 나눠 띄움
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "erp-service.selectorLabels" . | nindent 14 }}
+      containers:
+        - name: {{ include "erp-service.name" . }}
+          image: {{ include "erp-service.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.port }}
+          {{- if or (gt (len (compact (values .Values.env))) 0) .Values.configFiles }}
+          env:
+            {{- range $key, $value := .Values.env }}
+            {{- if not (kindIs "invalid" $value) }}
+            - name: {{ $key }}
+              value: {{ $value | toString | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.configFiles }}
+            - name: SPRING_CONFIG_ADDITIONAL_LOCATION
+              value: optional:file:/config/
+            {{- end }}
+          {{- end }}
+          {{- if .Values.dbSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.dbSecret }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if .Values.probes.enabled }}
+          # 기동이 느린 JVM을 위해 최대 3분(5초 x 36번)까지 기다린 뒤 다른 프로브를 시작
+          startupProbe:
+            httpGet:
+              path: {{ .Values.probes.startupPath }}
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readinessPath }}
+              port: http
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.livenessPath }}
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          {{- end }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "{{ .Values.preStopSleepSeconds }}"]
+          {{- if or .Values.jwt.enabled .Values.configFiles }}
+          volumeMounts:
+            {{- if .Values.jwt.enabled }}
+            - name: jwt
+              mountPath: /keys
+              readOnly: true
+            {{- end }}
+            {{- if .Values.configFiles }}
+            - name: config
+              mountPath: /config
+              readOnly: true
+            {{- end }}
+          {{- end }}
+      {{- if or .Values.jwt.enabled .Values.configFiles }}
+      volumes:
+        {{- if .Values.jwt.enabled }}
+        - name: jwt
+          secret:
+            secretName: {{ .Values.jwt.secretName }}
+            items:
+              - key: public.pem
+                path: public.pem
+              {{- if .Values.jwt.privateKey }}
+              - key: private.pem
+                path: private.pem
+              {{- end }}
+        {{- end }}
+        {{- if .Values.configFiles }}
+        - name: config
+          configMap:
+            name: {{ include "erp-service.name" . }}-config
+        {{- end }}
+      {{- end }}
