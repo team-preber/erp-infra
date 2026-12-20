@@ -1,0 +1,30 @@
+# 프론트 정적 파일을 nginx로 서빙하는 컨테이너
+name: erp-web
+port: 80
+
+jwt:
+  enabled: false
+
+# JVM 서비스용 공통 환경 변수는 web에 필요 없어 지움 (null이면 공통 값에서 빠짐)
+env:
+  SPRING_PROFILES_ACTIVE: null
+  EUREKA_CLIENT_ENABLED: null
+  JAVA_TOOL_OPTIONS: null
+  JWT_PUBLIC_KEY_LOCATION: null
+  SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: null
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 128Mi
+
+probes:
+  startupPath: /
+  readinessPath: /
+  livenessPath: /
+
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 4

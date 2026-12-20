@@ -1,0 +1,9 @@
+name: erp-sales
+port: 8085
+dbSecret: erp-db-sales
+
+env:
+  DB_URL: jdbc:postgresql://erp-prod-db.cbcaoe2oytmt.ap-northeast-2.rds.amazonaws.com:5432/erp_sales?sslmode=require
+  ITEM_URL: http://erp-item:8082
+  INVENTORY_URL: http://erp-inventory:8083
+  GATEWAY_URL: https://hyundaiparts.org
