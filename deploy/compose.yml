@@ -77,7 +77,7 @@ services:
       SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
       JWT_PRIVATE_KEY_LOCATION: file:/keys/private.pem
       INVENTORY_URL: http://erp-inventory:8083
-      GATEWAY_URL: https://hyundaiparts.org
+      GATEWAY_URL: https://dev.hyundaiparts.org
       REFRESH_COOKIE_SECURE: "true"
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
@@ -155,7 +155,7 @@ services:
       SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
       ITEM_URL: http://erp-item:8082
       INVENTORY_URL: http://erp-inventory:8083
-      GATEWAY_URL: https://hyundaiparts.org
+      GATEWAY_URL: https://dev.hyundaiparts.org
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
     depends_on:
