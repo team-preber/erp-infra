@@ -1,0 +1,36 @@
+# 인터넷에서 들어오는 요청을 ALB 하나로 받아 /api는 gateway, 나머지는 web으로 보냄
+# 운영 도메인 hyundaiparts.org, www.hyundaiparts.org (DNS는 Route 53, 개발 서버는 dev.hyundaiparts.org)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: erp
+  namespace: erp
+  annotations:
+    # ALB가 노드를 거치지 않고 파드 IP로 바로 보냄
+    alb.ingress.kubernetes.io/target-type: ip
+    # HTTPS는 ACM 인증서(hyundaiparts.org, www.hyundaiparts.org)로 ALB에서 처리하고 HTTP는 HTTPS로 넘김
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-northeast-2:825651620648:certificate/b0b5971a-75b9-4491-badc-548c874baa42
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+spec:
+  ingressClassName: alb
+  rules:
+    - host: hyundaiparts.org
+      http: &routes
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: erp-gateway
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: erp-web
+                port:
+                  number: 80
+    - host: www.hyundaiparts.org
+      http: *routes

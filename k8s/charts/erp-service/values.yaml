@@ -1,0 +1,63 @@
+# 서비스 이름. Deployment, Service, HPA 이름으로 쓰이며 Feign URL의 호스트와 같아야 함 (예: erp-user)
+name: ""
+
+image:
+  registry: ""
+  # 비우면 name과 같은 ECR 레포를 씀
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# 컨테이너 포트이자 Service 포트
+port: 8080
+
+# 컨테이너 환경 변수 (이름: 값)
+env: {}
+
+# DB 계정 Secret 이름 (DB_USERNAME, DB_PASSWORD 키). 비우면 쓰지 않음
+dbSecret: ""
+
+# JWT 키 Secret(erp-jwt)을 /keys에 마운트
+jwt:
+  enabled: true
+  secretName: erp-jwt
+  # erp-user만 토큰 발급용 개인키가 필요함
+  privateKey: false
+
+# /config에 마운트할 설정 파일 (파일 이름: 내용). 비우면 만들지 않음
+# Spring이 SPRING_CONFIG_ADDITIONAL_LOCATION으로 읽음 (이미지를 새로 만들기 전에 설정만 바꿔 시험할 때 사용)
+configFiles: {}
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 768Mi
+  limits:
+    memory: 768Mi
+
+probes:
+  enabled: true
+  startupPath: /actuator/health
+  readinessPath: /actuator/health/readiness
+  livenessPath: /actuator/health/liveness
+
+# 파드 종료 시 Service 엔드포인트에서 빠질 시간을 벌고 나서 종료 신호를 받음
+preStopSleepSeconds: 10
+terminationGracePeriodSeconds: 45
+
+service:
+  annotations: {}
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPUUtilization: 60
+  scaleDownStabilizationSeconds: 120
+
+# HPA를 끈 경우의 파드 수
+replicas: 2
+
+pdb:
+  enabled: true
+  maxUnavailable: 1
