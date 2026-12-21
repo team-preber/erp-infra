@@ -54,11 +54,12 @@ function toQuery(params) {
 //   api: 집계 이름(태그). KPI 목표가 있는 api는 config.js 의 KPI_P95 키와 같음
 //   options.token: Bearer 토큰, options.jar: 쿠키 저장소, options.headers: 추가 헤더
 //   options.expect: 정상으로 볼 상태 코드 목록 (스모크에서 403 같은 기대 거절을 검사할 때)
-export function request(method, path, { api, query, body, token, jar, headers, expect } = {}) {
+//   options.phase: 측정 구간 태그를 직접 지정 (setup 로그인처럼 판정에서 뺄 요청)
+export function request(method, path, { api, query, body, token, jar, headers, expect, phase } = {}) {
   const url = `${BASE_URL}${path}${toQuery(query)}`;
   const params = {
     headers: Object.assign({ 'Content-Type': 'application/json', Accept: 'application/json' }, headers || {}),
-    tags: { api, name: api, scope: 'api', phase: currentPhase() },
+    tags: { api, name: api, scope: 'api', phase: phase || currentPhase() },
     timeout: REQUEST_TIMEOUT,
   };
   if (token) {

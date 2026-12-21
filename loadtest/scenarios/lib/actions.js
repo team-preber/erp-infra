@@ -34,12 +34,23 @@ const SO = '/api/v1/sales-orders';
 
 // ---- 사용자
 
+// pooled: setup 세션 풀의 { primary, manager } (도착률 시나리오). 없으면 첫 요청 때 직접 로그인
+function sessionOf(account, entry) {
+  const session = new Session(account);
+  return entry ? session.adopt(entry) : session;
+}
+
 export class HqUser {
-  constructor(n) {
+  constructor(n, pooled = null) {
     this.n = n;
     this.account = hqAccount(n);
-    this.session = new Session(this.account);
-    this.managerSession = this.account.manager ? this.session : null;
+    this.session = sessionOf(this.account, pooled && pooled.primary);
+    this.managerSession = null;
+    if (this.account.manager) {
+      this.managerSession = this.session;
+    } else if (pooled && pooled.manager) {
+      this.managerSession = sessionOf(hqManagerAccountFor(n), pooled.manager);
+    }
     this.confirmedPurchaseOrders = [];
     this.requestedPages = 1;
     this.confirmedPages = 1;
@@ -55,12 +66,12 @@ export class HqUser {
 }
 
 export class BranchUser {
-  constructor(n) {
+  constructor(n, pooled = null) {
     this.n = n;
     this.account = branchAccount(n);
     this.branch = this.account.branch;
     this.warehouseId = branchWarehouseId(this.branch);
-    this.session = new Session(this.account);
+    this.session = sessionOf(this.account, pooled && pooled.primary);
   }
 
   items() {
