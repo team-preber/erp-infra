@@ -1,0 +1,3 @@
+# 측정 서버에서만 생기는 파일
+.env
+grafana/dashboards/
