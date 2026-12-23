@@ -9,6 +9,7 @@ erp-loadtest (EC2, c7i.xlarge, 퍼블릭 서브넷)
                인터넷 ──> EC2 앱 서버 nginx ──> 서비스   (target=ec2)
   k6 ──결과(remote write)──> Prometheus ──> Grafana
   EKS 에이전트(monitoring 네임스페이스) ──remote write──> Prometheus   (env=eks)
+  앱 서버 metrics-agent(서비스 JVM 지표) ──remote write──> Prometheus  (env=ec2)
   Prometheus ──수집──> 앱 서버 node-exporter:9100, cadvisor:9338      (env=ec2)
 ```
 
@@ -22,8 +23,9 @@ erp-loadtest (EC2, c7i.xlarge, 퍼블릭 서브넷)
 | `scripts/setup.sh` | 측정 서버 최초 설정 (Docker 설치, 대시보드 받기, 스택 기동) |
 | `scripts/run-k6.sh` | 시나리오 실행 (`ec2` 또는 `eks`) |
 | `scenarios/` | k6 시나리오. `smoke.js`는 파이프라인 확인용 |
-| `eks-agent/values.yaml` | EKS 지표를 측정 서버로 보내는 에이전트(Helm) |
+| `eks-agent/values.yaml` | EKS 지표를 측정 서버로 보내는 에이전트(Helm). 서비스 JVM 지표는 `../k8s/values/common.yaml`의 `metrics.enabled`를 켜야 수집 |
 | `../deploy/compose.yml`의 `node-exporter`, `cadvisor` | EC2 MVP 앱 서버 지표 수집기 |
+| `../deploy/compose.yml`의 `metrics-agent` | EC2 MVP 서비스 JVM 지표를 측정 서버로 보내는 에이전트 |
 
 ## 측정 실행
 
@@ -48,6 +50,7 @@ cd /opt/erp-loadtest
   - Node Exporter Full: 서버 CPU, 메모리 (env=ec2 앱 서버, env=eks 노드, env=loadtest 측정 서버)
   - Cadvisor exporter: EC2 MVP 컨테이너별 사용량
   - Kubernetes Views (Global, Namespaces, Pods): EKS 파드 CPU, 메모리, 파드 수
+  - JVM (Micrometer): 서비스별 힙, GC, 스레드, 요청 수. 위쪽에서 서비스(application)와 instance를 고름
 
 ## 처음 구성 (참고)
 
@@ -56,4 +59,6 @@ cd /opt/erp-loadtest
 - 보안 그룹
   - `erp-loadtest-sg`: 3000(Grafana)과 22는 허용한 IP만, 9090(remote write)은 VPC 대역만
   - `erp-app-sg`: 9100, 9338은 `erp-loadtest-sg`에서만
-- 측정 서버 IP가 바뀌면 `eks-agent/values.yaml`의 remoteWrite 주소를 바꿔 다시 설치한다
+- 측정 서버 IP가 바뀌면 지표를 보내는 두 곳의 주소를 모두 바꾼다
+  - EKS: `eks-agent/values.yaml`의 remoteWrite 주소를 바꿔 다시 설치
+  - EC2 MVP: `../deploy/compose.yml`의 `metrics-agent` remote_write 주소를 바꿔 `dev`에 머지 (Jenkins가 앱 서버에 배포)

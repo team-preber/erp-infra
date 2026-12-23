@@ -17,6 +17,11 @@ env: {}
 # DB 계정 Secret 이름 (DB_USERNAME, DB_PASSWORD 키). 비우면 쓰지 않음
 dbSecret: ""
 
+# JVM 지표 수집 표시. 서비스가 path를 토큰 없이 열어 두어야 함 (erp-common 0.4.0부터 기본)
+metrics:
+  enabled: false
+  path: /actuator/prometheus
+
 # JWT 키 Secret(erp-jwt)을 /keys에 마운트
 jwt:
   enabled: true

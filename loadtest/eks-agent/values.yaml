@@ -4,6 +4,7 @@
 #   helm upgrade --install eks-agent prometheus-community/prometheus --version 31.3.1 \
 #     -n monitoring --create-namespace -f loadtest/eks-agent/values.yaml
 # 수집 대상: 노드와 컨테이너 CPU, 메모리(kubelet, cAdvisor), 파드 수와 HPA(kube-state-metrics), 노드(node-exporter)
+#           prometheus.io annotation이 있는 서비스 파드의 JVM 지표(k8s/values/common.yaml의 metrics.enabled로 켬)
 
 server:
   # 에이전트 모드: 로컬 저장, 규칙 평가, 화면 없이 수집과 전송만
