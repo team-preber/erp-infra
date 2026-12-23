@@ -1,0 +1,56 @@
+# kafka/topics.conf의 토픽과 DLT 토픽을 만들고 종료 (이미 있는 토픽은 그대로 둠)
+# ConfigMap erp-kafka-topics는 deploy-middleware.sh가 kafka/ 폴더로 만듦
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: erp-kafka-topics
+  namespace: erp
+  labels:
+    app.kubernetes.io/name: erp-kafka-topics
+    app.kubernetes.io/part-of: erp
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: erp-kafka-topics
+        app.kubernetes.io/part-of: erp
+    spec:
+      enableServiceLinks: false
+      nodeSelector:
+        workload: stateful
+      tolerations:
+        - key: workload
+          operator: Equal
+          value: stateful
+          effect: NoSchedule
+      restartPolicy: Never
+      containers:
+        - name: create-topics
+          image: apache/kafka:4.4.0
+          command: ["bash", "/opt/erp-kafka/create-topics.sh"]
+          env:
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: erp-kafka:9092
+            - name: KAFKA_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_MIN_INSYNC_REPLICAS
+              value: "1"
+            - name: KAFKA_HEAP_OPTS
+              value: "-Xms32m -Xmx128m"
+            - name: KAFKA_OPTS
+              value: "-XX:-UseBASE64Intrinsics"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: topics
+              mountPath: /opt/erp-kafka
+              readOnly: true
+      volumes:
+        - name: topics
+          configMap:
+            name: erp-kafka-topics

@@ -1,0 +1,148 @@
+# Kafka 단일 KRaft 브로커. 메모리(2Gi, 힙 1g)와 CPU 상한이 없는 것 외에 설정은 dev EC2(deploy/compose.yml)와 같음
+apiVersion: v1
+kind: Service
+metadata:
+  name: erp-kafka
+  namespace: erp
+  labels:
+    app.kubernetes.io/name: erp-kafka
+    app.kubernetes.io/part-of: erp
+spec:
+  selector:
+    app.kubernetes.io/name: erp-kafka
+  ports:
+    - name: kafka
+      port: 9092
+      targetPort: kafka
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: erp-kafka
+  namespace: erp
+  labels:
+    app.kubernetes.io/name: erp-kafka
+    app.kubernetes.io/part-of: erp
+spec:
+  serviceName: erp-kafka
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: erp-kafka
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: erp-kafka
+        app.kubernetes.io/part-of: erp
+      annotations:
+        # 덜 쓰이는 노드를 정리할 때 이 파드가 있는 노드는 제외 (옮기는 동안 Kafka가 멈추기 때문)
+        karpenter.sh/do-not-disrupt: "true"
+    spec:
+      # Service 정보가 KAFKA_ 로 시작하는 환경 변수로 들어와 브로커 설정으로 읽히는 것을 막음
+      enableServiceLinks: false
+      nodeSelector:
+        workload: stateful
+      tolerations:
+        - key: workload
+          operator: Equal
+          value: stateful
+          effect: NoSchedule
+      # 로그를 디스크에 쓰고 정상 종료할 시간. 강제 종료되면 다음 기동 때 로그 복구로 오래 걸림
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: kafka
+          image: apache/kafka:4.4.0
+          env:
+            - name: CLUSTER_ID
+              value: "8Ha-mY7WQXux3Q4Q1qKS2A"
+            - name: KAFKA_NODE_ID
+              value: "1"
+            - name: KAFKA_PROCESS_ROLES
+              value: broker,controller
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: 1@localhost:29093
+            - name: KAFKA_CONTROLLER_LISTENER_NAMES
+              value: CONTROLLER
+            - name: KAFKA_INTER_BROKER_LISTENER_NAME
+              value: INTERNAL
+            - name: KAFKA_LISTENERS
+              value: INTERNAL://:9092,CONTROLLER://:29093
+            - name: KAFKA_ADVERTISED_LISTENERS
+              value: INTERNAL://erp-kafka:9092
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+            # 디스크 최상위에는 lost+found 폴더가 있어 Kafka가 기동하지 못하므로 하위 폴더를 씀
+            - name: KAFKA_LOG_DIRS
+              value: /mnt/kafka/data
+            - name: KAFKA_AUTO_CREATE_TOPICS_ENABLE
+              value: "false"
+            # 파티션당 로그를 약 256MB로 제한. 닫힌 세그먼트만 삭제되므로 세그먼트도 64MB로 줄임
+            - name: KAFKA_LOG_RETENTION_BYTES
+              value: "268435456"
+            - name: KAFKA_LOG_SEGMENT_BYTES
+              value: "67108864"
+            # 브로커가 1개라 복제 수는 모두 1
+            - name: KAFKA_DEFAULT_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_MIN_INSYNC_REPLICAS
+              value: "1"
+            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+              value: "1"
+            - name: KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR
+              value: "1"
+            # 컨테이너 메모리의 절반만 힙으로 쓰고 나머지는 파일 캐시와 JVM 힙 밖 메모리 몫으로 남김
+            - name: KAFKA_HEAP_OPTS
+              value: "-Xms1g -Xmx1g"
+            # Kafka 4.4.0 이미지의 HotSpot Base64 문제 공식 우회 설정
+            - name: KAFKA_OPTS
+              value: "-XX:-UseBASE64Intrinsics"
+          ports:
+            - name: kafka
+              containerPort: 9092
+          resources:
+            requests:
+              cpu: 500m
+              memory: 2Gi
+            limits:
+              memory: 2Gi
+          # 브로커 준비가 끝나야 9092 포트가 열림. kafka-topics.sh는 매번 JVM을 띄워 부하 측정에 영향을 주므로 쓰지 않음
+          # 비정상 종료 뒤 로그 복구를 위해 최대 5분 기다림
+          startupProbe:
+            tcpSocket:
+              port: kafka
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: kafka
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: kafka
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: data
+              mountPath: /mnt/kafka
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: erp-gp3
+        resources:
+          requests:
+            storage: 20Gi
