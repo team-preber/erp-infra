@@ -38,7 +38,9 @@ export const KPI_P95 = {
 // 서버 오류와 타임아웃 비율 목표 (KPI 3.2, 0.1% 미만)
 export const SERVER_ERROR_RATE = 0.001;
 
-// 측정 구간 태그. 예열 시간(ms) 전 요청은 warmup, 이후는 main
+// 측정 구간 태그. 시나리오 시작부터 예열 시간(ms) 전 요청은 warmup, 이후는 main
+//   setup(토큰 풀 로그인) 시간이 예열에 섞이지 않도록 테스트 시작이 아니라 시나리오 시작 시각을 기준으로 잰다
+//   setup 요청은 phase:setup 태그를 직접 붙인다 (lib/tokens.js)
 let warmupMs = 0;
 export function setWarmup(ms) {
   warmupMs = ms;
@@ -47,7 +49,7 @@ export function currentPhase() {
   if (warmupMs <= 0) {
     return 'main';
   }
-  return exec.instance.currentTestRunDuration < warmupMs ? 'warmup' : 'main';
+  return Date.now() - exec.scenario.startTime < warmupMs ? 'warmup' : 'main';
 }
 
 // '5m', '30s', '1h', '1h30m' 형식을 ms로 바꿈

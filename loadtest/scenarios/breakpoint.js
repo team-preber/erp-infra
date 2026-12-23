@@ -1,24 +1,33 @@
 // 브레이크포인트 테스트 (TEST 2단계): 처리량을 계단식으로 올려 시스템 임계점을 찾음
 //   총 50 RPS(읽기 80%, 쓰기 20%)에서 시작해 3분마다 50 RPS씩 올림
 //   API별 P95 목표를 넘거나 5xx와 타임아웃이 0.1%를 넘으면 바로 멈춤(abortOnFail)
-//   멈춘 시각의 단계가 임계점. 그 직전 단계의 처리량으로 부하 테스트(load-rps.js)를 돌린다
+//   중단 판정은 테스트 시작부터의 누적 P95라서 실제로 꺾인 시점보다 늦게 멈춘다
+//   임계점은 중단 시각이 아니라 Grafana에서 P95가 꺾여 오르기 시작한 단계의 처리량으로 읽는다
+//   그 직전 단계의 처리량으로 부하 테스트(load-rps.js)를 돌린다
 //   처음부터 목표를 넘는 API가 있으면 첫 단계에서 멈추므로 ABORT_EXCLUDE로 중단 대상에서 뺀다
 //     예: -e ABORT_EXCLUDE=stock_all,stock_warehouse (P95 판정 결과는 그대로 남고, 5xx와 타임아웃 중단 조건은 유지)
 //
+// 세션: setup()에서 VU마다 쓸 세션을 초당 LOGIN_RATE건씩 미리 로그인해 둔다 (lib/tokens.js)
+//   VU 상한(MAX_VUS)만큼 시작할 때 모두 만들어 두고(preAllocatedVUs = maxVUs) 실행 중에는 늘리지 않는다
+//   VU가 모자라 목표 처리량을 못 맞추면 dropped_iterations로 드러나며, 이것이 도착률 방식의 정상 동작이다
+//
 // 환경 변수
-//   START_RATE (50), STEP_RATE (50), STEP_DURATION (3m), MAX_RATE (1000), MAX_VUS (2000)
+//   START_RATE (50), STEP_RATE (50), STEP_DURATION (3m), MAX_RATE (1000), MAX_VUS (600, 읽기와 쓰기 비율대로 나눔)
 //   ABORT_DELAY (1m, 시작 직후 판정을 미루는 시간), ABORT_EXCLUDE (빈 값, 중단 대상에서 뺄 api 태그 목록)
-//   SCALE (current), PAGE_SIZE (20)
+//   LOGIN_POOL (MAX_VUS), LOGIN_RATE (5), SCALE (current), PAGE_SIZE (20)
 import { kpiThresholds, intEnv, listEnv } from './lib/config.js';
 import { readIteration, writeIteration } from './lib/workload.js';
+import { createSessionPool, poolSize } from './lib/tokens.js';
 
 const START_RATE = intEnv('START_RATE', 50);
 const STEP_RATE = intEnv('STEP_RATE', 50);
 const STEP_DURATION = __ENV.STEP_DURATION || '3m';
 const MAX_RATE = intEnv('MAX_RATE', 1000);
-const MAX_VUS = intEnv('MAX_VUS', 2000);
+const MAX_VUS = intEnv('MAX_VUS', 600);
 const ABORT_DELAY = __ENV.ABORT_DELAY || '1m';
 const READ_SHARE = 0.8;
+const READ_VUS = Math.max(1, Math.round(MAX_VUS * READ_SHARE));
+const WRITE_VUS = Math.max(1, MAX_VUS - READ_VUS);
 
 // 단계마다 처리량을 바로 올리고 STEP_DURATION 동안 유지
 function stages(share) {
@@ -31,31 +40,36 @@ function stages(share) {
   return list;
 }
 
-function arrivalScenario(share, exec) {
+function arrivalScenario(share, exec, vus) {
   return {
     executor: 'ramping-arrival-rate',
     exec,
     startRate: Math.max(1, Math.round(START_RATE * share)),
     timeUnit: '1s',
-    preAllocatedVUs: Math.max(10, Math.round(START_RATE * share * 2)),
-    maxVUs: Math.round(MAX_VUS * share),
+    preAllocatedVUs: vus,
+    maxVUs: vus,
     stages: stages(share),
   };
 }
 
 export const options = {
+  setupTimeout: '15m',
   scenarios: {
-    reads: arrivalScenario(READ_SHARE, 'reads'),
-    writes: arrivalScenario(1 - READ_SHARE, 'writes'),
+    reads: arrivalScenario(READ_SHARE, 'reads', READ_VUS),
+    writes: arrivalScenario(1 - READ_SHARE, 'writes', WRITE_VUS),
   },
-  thresholds: kpiThresholds({ abortOnFail: true, delayAbortEval: ABORT_DELAY, abortExclude: listEnv('ABORT_EXCLUDE') }),
+  thresholds: kpiThresholds({ phase: 'main', abortOnFail: true, delayAbortEval: ABORT_DELAY, abortExclude: listEnv('ABORT_EXCLUDE') }),
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
 };
 
-export function reads() {
-  readIteration();
+export function setup() {
+  return createSessionPool(poolSize(READ_VUS + WRITE_VUS));
 }
 
-export function writes() {
-  writeIteration('mixed');
+export function reads(data) {
+  readIteration(data);
+}
+
+export function writes(data) {
+  writeIteration(data, 'mixed');
 }

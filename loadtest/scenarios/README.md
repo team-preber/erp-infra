@@ -17,7 +17,8 @@ KPI 정의서(2.2 부하 테스트 조건, 3.1 API별 응답 시간, 3.2 시스�
 | `lib/config.js` | | 대상 주소, 규모, KPI 목표, threshold 생성 |
 | `lib/seed.js` | | 시드 규칙(계정, 창고, 지점 취급 부품, 주문 번호 범위), 서울 날짜 |
 | `lib/http.js` | | 요청 공통 처리(태그, 상태 코드 분류, 업무 거절 집계) |
-| `lib/auth.js` | | 로그인 세션(로그인, 4분마다 재발급, 실패 시 다시 로그인) |
+| `lib/auth.js` | | 로그인 세션(로그인, 4분마다 재발급, 실패 시 몇 초 뒤 다시 로그인, setup 세션 넘겨받기) |
+| `lib/tokens.js` | | 도착률 시나리오의 setup 세션 풀(초당 `LOGIN_RATE` 건씩 미리 로그인) |
 | `lib/actions.js` | | 본사, 지점 사용자의 읽기와 쓰기 동작, 동작 비율 |
 | `lib/workload.js` | | VU별 사용자 배정, 반복 함수, 단계 계산 |
 
@@ -81,7 +82,9 @@ docker run --rm -v "$PWD/loadtest/scenarios:/scenarios:ro" -e BASE_URL=https://d
 | `THINK_MIN`, `THINK_MAX` | `1`, `3` | load-users, spike, soak | 반복 사이 대기(초) |
 | `READ_RATE`, `WRITE_RATE` | `200`, `50` | load-rps | 초당 읽기, 쓰기 반복 수 |
 | `WRITE_MODE` | `mixed` | load-rps | `stock-io` 이면 입출고 동작만 |
-| `MAX_VUS` | `1000` (breakpoint `2000`) | load-rps, breakpoint | 도착률을 맞추려고 늘릴 수 있는 최대 VU |
+| `MAX_VUS` | `600` | load-rps, breakpoint | VU 상한. 읽기와 쓰기 비율대로 나누고 시작할 때 모두 만들어 둠(실행 중에는 늘리지 않음) |
+| `LOGIN_POOL` | `MAX_VUS` | load-rps, breakpoint | setup에서 미리 만들 세션 수(VU 번호와 1대1). 시드 계정 수를 넘지 않음 |
+| `LOGIN_RATE` | `5` | load-rps, breakpoint | setup 로그인 속도(초당 건수). 600 VU면 본사 관리자 세션을 더해 약 2분 반 |
 | `START_RATE`, `STEP_RATE`, `STEP_DURATION`, `MAX_RATE` | `50`, `50`, `3m`, `1000` | breakpoint | 시작 처리량, 증가 폭, 단계 시간, 최대 처리량 |
 | `ABORT_DELAY` | `1m` | breakpoint | 시작 직후 중단 판정을 미루는 시간 |
 | `ABORT_EXCLUDE` | 빈 값 | breakpoint | 쉼표로 구분한 api 태그 목록. P95 판정은 하되 중단 대상에서만 뺌 (5xx와 타임아웃 중단 조건은 유지). 예: `stock_all,stock_warehouse` |
@@ -112,12 +115,20 @@ docker run --rm -v "$PWD/loadtest/scenarios:/scenarios:ro" -e BASE_URL=https://d
 - 409(재고 부족, 상태 불일치, 버전 충돌)는 정상적인 업무 거절이라 실패에서 빼고 `business_rejects` 에 `api`, `code` 태그로 따로 센다
 - 409 외의 4xx는 `unexpected_4xx` 에 센다. 시나리오나 권한 문제이므로 0이어야 한다
 - 쓰기 대상이 없어 만드는 동작으로 바꾼 횟수는 `write_fallbacks`
+- 도착률 시나리오에서 세션 풀에 자기 세션이 없어 VU가 직접 로그인한 횟수는 `lazy_logins`, 로그인하지 못해 요청을 보내지 않은 횟수는 `session_unavailable`
+- setup 로그인은 `phase:setup` 태그가 붙어 KPI 판정에서 빠진다
 - load-users, load-rps, soak은 예열 구간 요청에 `phase:warmup` 태그가 붙고 threshold는 `phase:main` 만 본다
 - breakpoint만 threshold를 넘으면 바로 멈춘다(abortOnFail). `ABORT_EXCLUDE` 에 적은 api는 판정만 한다. 나머지 시나리오는 판정만 한다
+- breakpoint의 중단 판정은 테스트 시작부터의 누적 P95라서 실제로 꺾인 시점보다 늦게 멈춘다. 임계점은 중단 시각이 아니라 Grafana에서 P95가 꺾여 오르기 시작한 단계의 처리량으로 읽는다
+- 도착률 시나리오(breakpoint, load-rps)는 VU 상한을 넘겨 늘리지 않는다. VU가 모자라 목표 처리량을 못 맞추면 `dropped_iterations` 로 드러나며, 이것이 도착률 방식의 정상 동작이다
 
 ## 사용자와 동작
 
 - VU 번호로 시드 계정에 배정한다. 계정 수(본사 100, 지점 800)를 넘으면 순환한다
+- 로그인 방식
+  - 동시 사용자 시나리오(load-users, soak, spike)는 VU가 처음 일할 때 직접 로그인한다. 250명을 1분에 걸쳐 올리면 램프업 동안 초당 약 4건 로그인이 생긴다. 스파이크는 급증 구간(10초)에 새 VU의 로그인이 몰리는 것까지 포함해 본다
+  - 도착률 시나리오(breakpoint, load-rps)는 응답이 느려질 때 VU를 늘리며 새 VU마다 로그인하면 로그인 폭주(BCrypt, 로그인 이력, Refresh Token 저장)로 서버가 막힌다. 그래서 setup()에서 VU마다 쓸 세션을 초당 `LOGIN_RATE` 건씩 미리 로그인해 두고, VU는 자기 번호의 세션(Access Token, Refresh Token 쿠키)을 넘겨받아 로그인 없이 시작한다. 이후 재발급은 4분마다 같은 방식으로 한다
+  - 로그인에 실패하면 바로 재시도하지 않고 2~5초 뒤에 다시 시도한다
 - 지점 사용자는 지점 전체에 고르게 퍼진다. n번째 지점 사용자는 지점 ((n - 1) % 지점 수) + 1 의 자리 floor((n - 1) / 지점 수) % 10 계정이다 (자리 0이 점장). 지점 사용자 200명이면 지점 80곳 모두에 2~3명씩
 - 스모크는 BR0001(지점 1 점장), BR0002(지점 1 직원)를 고정으로 쓴다
 - 본사 관리자 전용 동작(발주 승인, 반려, 재고 조정)은 같은 10명 묶음의 관리자 계정(`HQ001`, `HQ011` 등)으로 호출한다
