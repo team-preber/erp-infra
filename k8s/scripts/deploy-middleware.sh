@@ -15,7 +15,10 @@ kubectl get storageclass erp-gp3 >/dev/null
 # Redis 비밀번호는 처음 한 번만 무작위로 만들고, 이미 있으면 그대로 씀
 redis_secret="$(kubectl get secret erp-redis -n "$NAMESPACE" --ignore-not-found -o name)"
 if [ -z "$redis_secret" ]; then
-  openssl rand -hex 32 | tr -d '\n' \
+  # 생성에 실패했을 때 빈 비밀번호로 Secret이 만들어지지 않게 값을 먼저 확인
+  redis_password="$(openssl rand -hex 32)"
+  : "${redis_password:?Redis 비밀번호를 만들지 못했습니다}"
+  printf '%s' "$redis_password" \
     | kubectl create secret generic erp-redis -n "$NAMESPACE" --from-file=REDIS_PASSWORD=/dev/stdin
 fi
 
