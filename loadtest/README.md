@@ -50,6 +50,8 @@ cd /opt/erp-loadtest
   - Node Exporter Full: 서버 CPU, 메모리 (env=ec2 앱 서버, env=eks 노드, env=loadtest 측정 서버)
   - Cadvisor exporter: EC2 MVP 컨테이너별 사용량
   - Kubernetes Views (Global, Namespaces, Pods): EKS 파드 CPU, 메모리, 파드 수
+  - Redis Dashboard for Prometheus Redis Exporter: Redis 메모리, 키 개수, 캐시 적중률, 명령 처리량
+  - Kafka Exporter Overview: 토픽별 발행량, 소비량, 밀린 메시지 수. 메시지를 소비하는 앱이 있어야 표시됨
   - JVM (Micrometer): 서비스별 힙, GC, 스레드, 요청 수. 위쪽에서 서비스(application)와 instance를 고름
 
 ## 처음 구성 (참고)

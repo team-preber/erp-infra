@@ -45,6 +45,12 @@ x-metrics-agent-config: &metrics-agent-config |
     # 측정 서버(erp-loadtest)의 VPC 내부 IP. 측정 서버 보안 그룹에서 VPC 대역만 9090 허용
     - url: http://10.0.17.131:9090/api/v1/write
   scrape_configs:
+    - job_name: redis
+      static_configs:
+        - targets: ["redis-exporter:9121"]
+    - job_name: kafka
+      static_configs:
+        - targets: ["kafka-exporter:9308"]
     # erp-common 0.4.0 이상으로 배포된 서비스부터 수집된다. erp-gateway는 공통 모듈을 쓰지 않아 제외한다.
     - job_name: jvm
       metrics_path: /actuator/prometheus
@@ -337,6 +343,28 @@ services:
       - /var/run:/var/run:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
+
+  # Redis, Kafka 지표를 Prometheus 형식으로 바꾼다. metrics-agent만 접속하므로 포트를 공개하지 않는다.
+  redis-exporter:
+    <<: *app
+    image: oliver006/redis_exporter:v1.100.0
+    mem_limit: 64m
+    memswap_limit: 64m
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    depends_on:
+      redis: { condition: service_healthy }
+
+  kafka-exporter:
+    <<: *app
+    image: danielqsj/kafka-exporter:v1.12.0
+    mem_limit: 64m
+    memswap_limit: 64m
+    command:
+      - --kafka.server=kafka:9092
+    depends_on:
+      kafka: { condition: service_healthy }
 
   # 내부 네트워크의 지표를 모아 측정 서버 Prometheus로 보낸다(EKS의 eks-agent와 같은 방식). 저장과 조회는 하지 않는다.
   metrics-agent:
