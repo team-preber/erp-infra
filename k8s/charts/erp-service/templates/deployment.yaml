@@ -21,10 +21,18 @@ spec:
     metadata:
       labels:
         {{- include "erp-service.labels" . | nindent 8 }}
-      {{- if .Values.configFiles }}
+      {{- if or .Values.configFiles .Values.metrics.enabled }}
       annotations:
+        {{- if .Values.configFiles }}
         # 설정 파일이 바뀌면 파드를 다시 만듦
         checksum/config: {{ toYaml .Values.configFiles | sha256sum }}
+        {{- end }}
+        {{- if .Values.metrics.enabled }}
+        # eks-agent(loadtest/eks-agent)가 이 표시를 보고 JVM 지표를 긁어 감
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.port | quote }}
+        prometheus.io/path: {{ .Values.metrics.path }}
+        {{- end }}
       {{- end }}
     spec:
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
