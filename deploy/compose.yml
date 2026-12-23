@@ -97,6 +97,7 @@ services:
       DB_USERNAME: ${ITEM_DB_USERNAME}
       DB_PASSWORD: ${ITEM_DB_PASSWORD}
       SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
+      INVENTORY_URL: http://erp-inventory:8083
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
     depends_on:
