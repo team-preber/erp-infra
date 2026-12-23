@@ -51,7 +51,7 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.port }}
-          {{- if or (gt (len (compact (values .Values.env))) 0) .Values.configFiles }}
+          {{- if or (gt (len (compact (values .Values.env))) 0) .Values.configFiles .Values.redis.enabled .Values.kafka.enabled }}
           env:
             {{- range $key, $value := .Values.env }}
             {{- if not (kindIs "invalid" $value) }}
@@ -62,6 +62,19 @@ spec:
             {{- if .Values.configFiles }}
             - name: SPRING_CONFIG_ADDITIONAL_LOCATION
               value: optional:file:/config/
+            {{- end }}
+            {{- if .Values.redis.enabled }}
+            - name: REDIS_HOST
+              value: {{ .Values.redis.host | quote }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.redis.secretName }}
+                  key: REDIS_PASSWORD
+            {{- end }}
+            {{- if .Values.kafka.enabled }}
+            - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
+              value: {{ .Values.kafka.bootstrapServers | quote }}
             {{- end }}
           {{- end }}
           {{- if .Values.dbSecret }}

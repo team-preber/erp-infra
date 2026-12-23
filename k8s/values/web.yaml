@@ -4,6 +4,10 @@ port: 80
 
 jwt:
   enabled: false
+redis:
+  enabled: false
+kafka:
+  enabled: false
 metrics:
   enabled: false
 

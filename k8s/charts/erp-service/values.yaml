@@ -17,6 +17,17 @@ env: {}
 # DB 계정 Secret 이름 (DB_USERNAME, DB_PASSWORD 키). 비우면 쓰지 않음
 dbSecret: ""
 
+# Redis 접속 정보(REDIS_HOST, REDIS_PASSWORD) 주입. 켜려면 Secret(REDIS_PASSWORD 키)이 먼저 있어야 함
+redis:
+  enabled: false
+  host: erp-redis
+  secretName: erp-redis
+
+# Kafka 브로커 주소(SPRING_KAFKA_BOOTSTRAP_SERVERS) 주입
+kafka:
+  enabled: false
+  bootstrapServers: erp-kafka:9092
+
 # JVM 지표 수집 표시. 서비스가 path를 토큰 없이 열어 두어야 함 (erp-common 0.4.0부터 기본)
 metrics:
   enabled: false
