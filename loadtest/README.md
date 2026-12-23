@@ -40,6 +40,24 @@ cd /opt/erp-loadtest
 - 결과는 `target`(ec2, eks)과 `testid`(대상-시각) 태그로 Prometheus에 저장된다
 - 응답시간 통계는 p95, p99, min, max, avg, med로 저장된다
 - 두 대상은 번갈아, 동시에 돌리지 않는다
+- 메모를 남기려면 `NOTE` 환경 변수를 준다: `sudo NOTE="시드 재적용 후" ./scripts/run-k6.sh ec2 breakpoint.js`
+
+### 실행 기록 (results/)
+
+`run-k6.sh` 가 실행마다 `results/` 에 기록을 남긴다 (레포에는 올리지 않음). threshold로 중단되거나 Ctrl+C로 끊어도 남는다.
+
+| 경로 | 내용 |
+| --- | --- |
+| `results/<testid>-<시나리오>/console.log` | k6 터미널 출력 전체 |
+| `results/<testid>-<시나리오>/summary.json` | k6 종료 요약 (`--summary-export`) |
+| `results/<testid>-<시나리오>/meta.txt` | testid, 대상, 시나리오, k6 추가 인자, 메모, 시작과 종료 시각(서울), 소요 초, k6 종료 코드, 시나리오 파일 체크섬, Grafana 시간 범위(epoch ms) |
+| `results/runs.csv` | 실행당 한 줄: 시작 시각, testid, 대상, 시나리오, 추가 인자, 소요 초, 종료 코드, 요청 수, 초당 요청 수, 실패율(%), 전체 P95(ms), 메모, 결과 폴더 |
+
+- testid 는 서울 시각(`대상-YYYYMMDD-HHMMSS`)이다
+- 종료 코드: 0 정상, 99 threshold 실패(중단 포함), 105 Ctrl+C 등 외부 중단
+- sudo로 실행해도 결과는 실행한 사용자 소유로 바뀌어 sudo 없이 읽을 수 있다
+- runs.csv 의 숫자는 summary.json 에서 뽑으며(python3 또는 jq), 뽑지 못하면 빈 칸이다
+- 전체 P95와 요청 수에는 setup 로그인도 포함된다. API별 결과는 summary.json 이나 Grafana에서 본다
 
 ## Grafana
 
