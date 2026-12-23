@@ -244,6 +244,9 @@ services:
       SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
       ITEM_URL: http://erp-item:8082
       INVENTORY_URL: http://erp-inventory:8083
+      # 승인과 도착 확인의 재고 반영을 Kafka 메시지로 할지 여부. Inventory가 명령을 처리할 수 있게 된 뒤 "true"로 바꾼다.
+      STOCK_SAGA_ENABLED: "false"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       GATEWAY_URL: https://dev.hyundaiparts.org
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
