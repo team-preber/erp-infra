@@ -86,7 +86,7 @@ docker run --rm -v "$PWD/loadtest/scenarios:/scenarios:ro" -e BASE_URL=https://d
 | `LOGIN_POOL` | `MAX_VUS` | load-rps, breakpoint | setup에서 미리 만들 세션 수(VU 번호와 1대1). 시드 계정 수를 넘지 않음 |
 | `LOGIN_RATE` | `5` | load-rps, breakpoint | setup 로그인 속도(초당 건수). 600 VU면 본사 관리자 세션을 더해 약 2분 반 |
 | `START_RATE`, `STEP_RATE`, `STEP_DURATION`, `MAX_RATE` | `50`, `50`, `3m`, `1000` | breakpoint | 시작 처리량, 증가 폭, 단계 시간, 최대 처리량 |
-| `ABORT_DELAY` | `1m` | breakpoint | 시작 직후 중단 판정을 미루는 시간 |
+| `ABORT_DELAY` | `1m` | breakpoint | 부하 시작 직후 중단 판정을 미루는 시간. k6는 이 지연을 setup 포함 테스트 시작부터 재므로 세션 풀 setup 예상 시간(로그인 건수 / LOGIN_RATE x 1.5)을 더해 적용 |
 | `ABORT_EXCLUDE` | 빈 값 | breakpoint | 쉼표로 구분한 api 태그 목록. P95 판정은 하되 중단 대상에서만 뺌 (5xx와 타임아웃 중단 조건은 유지). 예: `stock_all,stock_warehouse` |
 | `BASE_VUS`, `SPIKE_VUS`, `STEADY`, `SPIKE`, `RECOVERY` | `250`, `1000`, `3m`, `3m`, `3m` | spike | 기본 인원, 급증 인원, 각 구간 시간 |
 | `SMOKE_WRITES` | `1` | smoke-api | `0` 이면 조회만 |
@@ -119,6 +119,7 @@ docker run --rm -v "$PWD/loadtest/scenarios:/scenarios:ro" -e BASE_URL=https://d
 - setup 로그인은 `phase:setup` 태그가 붙어 KPI 판정에서 빠진다
 - load-users, load-rps, soak은 예열 구간 요청에 `phase:warmup` 태그가 붙고 threshold는 `phase:main` 만 본다
 - breakpoint만 threshold를 넘으면 바로 멈춘다(abortOnFail). `ABORT_EXCLUDE` 에 적은 api는 판정만 한다. 나머지 시나리오는 판정만 한다
+- breakpoint는 판정 유예(ABORT_DELAY)가 끝난 직후에는 표본이 적어 한두 건의 느린 응답으로 멈출 수 있다. k6 threshold에는 최소 표본 수 조건이 없어 유예 시간으로만 조절한다
 - breakpoint의 중단 판정은 테스트 시작부터의 누적 P95라서 실제로 꺾인 시점보다 늦게 멈춘다. 임계점은 중단 시각이 아니라 Grafana에서 P95가 꺾여 오르기 시작한 단계의 처리량으로 읽는다
 - 도착률 시나리오(breakpoint, load-rps)는 VU 상한을 넘겨 늘리지 않는다. VU가 모자라 목표 처리량을 못 맞추면 `dropped_iterations` 로 드러나며, 이것이 도착률 방식의 정상 동작이다
 

@@ -33,6 +33,21 @@ function accountsOfVu(id) {
   return { primary, manager: primary.manager ? null : hqManagerAccountFor(role.n) };
 }
 
+// 세션 풀 로그인 건수 (VU 세션과 본사 직원 VU의 관리자 세션)
+export function poolLoginCount(size) {
+  let count = 0;
+  for (let id = 1; id <= size; id += 1) {
+    count += accountsOfVu(id).manager ? 2 : 1;
+  }
+  return count;
+}
+
+// 세션 풀 setup에 걸릴 시간의 넉넉한 추정(초). 응답이 느려 한 묶음이 1초를 넘는 경우를 감안해 1.5배
+//   k6의 중단 판정 지연(delayAbortEval)은 setup을 포함한 테스트 시작부터 재므로, 이 값만큼 더 미뤄야 한다
+export function poolSetupSeconds(size) {
+  return Math.ceil((poolLoginCount(size) / LOGIN_RATE) * 1.5);
+}
+
 // 세션 풀 크기: LOGIN_POOL(기본값은 시나리오의 VU 상한 합), 시드 계정 수를 넘지 않게
 export function poolSize(defaultSize) {
   return Math.min(intEnv('LOGIN_POOL', defaultSize), S.hqUsers + BRANCH_USERS);
