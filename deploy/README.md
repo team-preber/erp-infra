@@ -9,7 +9,7 @@ Dev는 기존 Docker Compose 네트워크에 단일 Kafka KRaft 브로커와 Red
 ```bash
 cd /opt/erp/erp-infra/deploy
 # 기존 REDIS_PASSWORD 항목이 없다면 최초 한 번만 실행한다.
-grep -q '^REDIS_PASSWORD=' .env || printf 'REDIS_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
+grep -q '^REDIS_PASSWORD=' .env || printf '\nREDIS_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
 chmod 600 .env
 ```
 
