@@ -32,6 +32,28 @@ x-health: &health
   retries: 3
   start_period: 120s
 
+# metrics-agent 수집 설정. 컨테이너 라벨에도 넣어, 내용이 바뀌면 compose up이 컨테이너를 다시 만들게 한다.
+# (Compose는 configs 내용 변경만으로는 컨테이너를 다시 만들지 않음)
+x-metrics-agent-config: &metrics-agent-config |
+  global:
+    scrape_interval: 15s
+    external_labels:
+      env: ec2
+  remote_write:
+    # 측정 서버(erp-loadtest)의 VPC 내부 IP. 측정 서버 보안 그룹에서 VPC 대역만 9090 허용
+    - url: http://10.0.17.131:9090/api/v1/write
+  scrape_configs:
+    # erp-common 0.4.0 이상으로 배포된 서비스부터 수집된다. erp-gateway는 공통 모듈을 쓰지 않아 제외한다.
+    - job_name: jvm
+      metrics_path: /actuator/prometheus
+      static_configs:
+        - targets:
+            - erp-user:8081
+            - erp-item:8082
+            - erp-inventory:8083
+            - erp-procurement:8084
+            - erp-sales:8085
+
 services:
   erp-discovery:
     <<: *app
@@ -218,3 +240,23 @@ services:
       - /var/run:/var/run:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
+
+  # 내부 네트워크의 지표를 모아 측정 서버 Prometheus로 보낸다(EKS의 eks-agent와 같은 방식). 저장과 조회는 하지 않는다.
+  metrics-agent:
+    <<: *app
+    image: prom/prometheus:v3.5.0
+    mem_limit: 256m
+    memswap_limit: 256m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --agent
+      - --storage.agent.path=/prometheus
+    labels:
+      erp.metrics-agent.config: *metrics-agent-config
+    configs:
+      - source: metrics-agent
+        target: /etc/prometheus/prometheus.yml
+
+configs:
+  metrics-agent:
+    content: *metrics-agent-config
