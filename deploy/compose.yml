@@ -21,10 +21,107 @@ x-client-env: &client-env
   EUREKA_URL: http://erp-discovery:8761/eureka/
   JWT_PUBLIC_KEY_LOCATION: file:/keys/public.pem
 
+# JVM 서비스 공통 헬스체크: 10초마다 확인, 5초 안에 응답이 없으면 실패, 연속 3번 실패하면 unhealthy
+# 기동 후 120초 동안의 실패는 횟수에 넣지 않음(JVM 기동 시간)
+# 이미지에 curl이 없어도 되도록 bash의 /dev/tcp로 /actuator/health를 호출하고
+# 응답 상태 코드가 200인지 확인함 (Actuator는 UP이면 200, DOWN이나 OUT_OF_SERVICE면 503)
+# 본문은 서비스마다 필드 순서가 달라(groups가 먼저 오는 경우 등) 판정에 쓰지 않음
+x-health: &health
+  interval: 10s
+  timeout: 5s
+  retries: 3
+  start_period: 120s
+
+# metrics-agent 수집 설정. 컨테이너 라벨에도 넣어, 내용이 바뀌면 compose up이 컨테이너를 다시 만들게 한다.
+# (Compose는 configs 내용 변경만으로는 컨테이너를 다시 만들지 않음)
+x-metrics-agent-config: &metrics-agent-config |
+  global:
+    scrape_interval: 15s
+    external_labels:
+      env: ec2
+  remote_write:
+    # 측정 서버(erp-loadtest)의 VPC 내부 IP. 측정 서버 보안 그룹에서 VPC 대역만 9090 허용
+    - url: http://10.0.17.131:9090/api/v1/write
+  scrape_configs:
+    # erp-common 0.4.0 이상으로 배포된 서비스부터 수집된다. erp-gateway는 공통 모듈을 쓰지 않아 제외한다.
+    - job_name: jvm
+      metrics_path: /actuator/prometheus
+      static_configs:
+        - targets:
+            - erp-user:8081
+            - erp-item:8082
+            - erp-inventory:8083
+            - erp-procurement:8084
+            - erp-sales:8085
+
 services:
+  # Dev 전용 단일 KRaft 브로커. 외부 포트는 공개하지 않는다.
+  kafka:
+    <<: *app
+    image: apache/kafka:4.4.0
+    mem_limit: 1024m
+    memswap_limit: 1024m
+    cpus: 1.0
+    environment:
+      CLUSTER_ID: "8Ha-mY7WQXux3Q4Q1qKS2A"
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # 파티션당 로그를 약 256MB로 제한한다. 닫힌 세그먼트만 삭제되므로 세그먼트도 64MB로 줄인다.
+      KAFKA_LOG_RETENTION_BYTES: "268435456"
+      KAFKA_LOG_SEGMENT_BYTES: "67108864"
+      KAFKA_DEFAULT_REPLICATION_FACTOR: "1"
+      KAFKA_MIN_INSYNC_REPLICAS: "1"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: "1"
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+      # Kafka 4.4.0 이미지의 HotSpot Base64 문제 공식 우회 설정.
+      KAFKA_OPTS: "-XX:-UseBASE64Intrinsics"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS='-Xms32m -Xmx128m' /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # 토픽과 DLT 토픽을 생성하고 종료한다. 토픽 정의는 kafka/topics.conf에서 관리한다.
+  # 실행 후 종료되는 컨테이너라 up --wait 대상에서 빼고 sync.sh가 따로 실행한다.
+  kafka-init:
+    image: apache/kafka:4.4.0
+    profiles: ["init"]
+    restart: "no"
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_REPLICATION_FACTOR: "1"
+      KAFKA_MIN_INSYNC_REPLICAS: "1"
+      KAFKA_HEAP_OPTS: "-Xms32m -Xmx128m"
+      KAFKA_OPTS: "-XX:-UseBASE64Intrinsics"
+    command: ["bash", "/opt/erp-kafka/create-topics.sh"]
+    volumes:
+      - ../kafka:/opt/erp-kafka:ro
+    depends_on:
+      kafka: { condition: service_healthy }
+
   erp-discovery:
     <<: *app
     image: ${ECR_REGISTRY}/erp-discovery:${DISCOVERY_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8761 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     mem_limit: 384m
     memswap_limit: 384m
     environment:
@@ -37,6 +134,9 @@ services:
   erp-gateway:
     <<: *app
     image: ${ECR_REGISTRY}/erp-gateway:${GATEWAY_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     mem_limit: 512m
     memswap_limit: 512m
     environment:
@@ -49,6 +149,9 @@ services:
   erp-user:
     <<: *app
     image: ${ECR_REGISTRY}/erp-user:${USER_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     environment:
       <<: *client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_user?sslmode=require
@@ -57,7 +160,7 @@ services:
       SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
       JWT_PRIVATE_KEY_LOCATION: file:/keys/private.pem
       INVENTORY_URL: http://erp-inventory:8083
-      GATEWAY_URL: https://hyundaiparts.org
+      GATEWAY_URL: https://dev.hyundaiparts.org
       REFRESH_COOKIE_SECURE: "true"
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
@@ -68,12 +171,16 @@ services:
   erp-item:
     <<: *app
     image: ${ECR_REGISTRY}/erp-item:${ITEM_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8082 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     environment:
       <<: *client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_item?sslmode=require
       DB_USERNAME: ${ITEM_DB_USERNAME}
       DB_PASSWORD: ${ITEM_DB_PASSWORD}
       SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
+      INVENTORY_URL: http://erp-inventory:8083
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
     depends_on:
@@ -82,6 +189,9 @@ services:
   erp-inventory:
     <<: *app
     image: ${ECR_REGISTRY}/erp-inventory:${INVENTORY_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8083 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     environment:
       <<: *client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_inventory?sslmode=require
@@ -90,6 +200,8 @@ services:
       SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
       ITEM_URL: http://erp-item:8082
       PROCUREMENT_URL: http://erp-procurement:8084
+      USER_URL: http://erp-user:8081
+      SALES_URL: http://erp-sales:8085
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
     depends_on:
@@ -98,6 +210,9 @@ services:
   erp-procurement:
     <<: *app
     image: ${ECR_REGISTRY}/erp-procurement:${PROCUREMENT_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8084 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     environment:
       <<: *client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_procurement?sslmode=require
@@ -115,6 +230,9 @@ services:
   erp-sales:
     <<: *app
     image: ${ECR_REGISTRY}/erp-sales:${SALES_TAG}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8085 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     environment:
       <<: *client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_sales?sslmode=require
@@ -123,7 +241,7 @@ services:
       SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
       ITEM_URL: http://erp-item:8082
       INVENTORY_URL: http://erp-inventory:8083
-      GATEWAY_URL: https://hyundaiparts.org
+      GATEWAY_URL: https://dev.hyundaiparts.org
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
     depends_on:
@@ -149,3 +267,61 @@ services:
       - /opt/erp/certbot-www:/var/www/certbot:ro
     depends_on:
       - erp-gateway
+
+  # 성능 측정용 지표 수집기 (측정 서버 erp-loadtest의 Prometheus가 VPC 내부 IP로 긁어 감)
+  # 보안 그룹에서 9100, 9338은 측정 서버에서만 허용
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    restart: unless-stopped
+    mem_limit: 64m
+    command:
+      - --path.rootfs=/host
+    pid: host
+    ports:
+      - "9100:9100"
+    volumes:
+      - /:/host:ro,rslave
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    restart: unless-stopped
+    mem_limit: 128m
+    # 컨테이너별 CPU, 메모리만 필요해 수집 항목과 주기를 줄여 앱 서버 부담을 낮춤
+    command:
+      - --housekeeping_interval=15s
+      - --docker_only=true
+      - --store_container_labels=false
+      - --disable_metrics=percpu,sched,tcp,udp,disk,diskIO,hugetlb,referenced_memory,cpu_topology,resctrl
+    ports:
+      - "9338:8080"
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+
+  # 내부 네트워크의 지표를 모아 측정 서버 Prometheus로 보낸다(EKS의 eks-agent와 같은 방식). 저장과 조회는 하지 않는다.
+  metrics-agent:
+    <<: *app
+    image: prom/prometheus:v3.5.0
+    mem_limit: 256m
+    memswap_limit: 256m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --agent
+      - --storage.agent.path=/prometheus
+    labels:
+      erp.metrics-agent.config: *metrics-agent-config
+    configs:
+      - source: metrics-agent
+        target: /etc/prometheus/prometheus.yml
+
+configs:
+  metrics-agent:
+    content: *metrics-agent-config
+
+volumes:
+  kafka-data:

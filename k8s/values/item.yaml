@@ -1,0 +1,7 @@
+name: erp-item
+port: 8082
+dbSecret: erp-db-item
+
+env:
+  DB_URL: jdbc:postgresql://erp-prod-db.cbcaoe2oytmt.ap-northeast-2.rds.amazonaws.com:5432/erp_item?sslmode=require
+  INVENTORY_URL: http://erp-inventory:8083

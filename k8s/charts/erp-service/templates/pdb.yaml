@@ -1,0 +1,14 @@
+{{- if .Values.pdb.enabled }}
+# 노드 정리(통합)나 교체 때 한 번에 파드 1개까지만 내려가게 함
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "erp-service.name" . }}
+  labels:
+    {{- include "erp-service.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.pdb.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "erp-service.selectorLabels" . | nindent 6 }}
+{{- end }}

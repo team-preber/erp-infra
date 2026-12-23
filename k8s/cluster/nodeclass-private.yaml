@@ -1,0 +1,13 @@
+# EKS Auto Mode 노드 설정: 노드를 프라이빗 서브넷에만 띄움
+# 기본 NodeClass(default)는 클러스터의 퍼블릭 서브넷까지 고르므로 따로 둠
+apiVersion: eks.amazonaws.com/v1
+kind: NodeClass
+metadata:
+  name: private
+spec:
+  role: eksctl-erp-prod-cluster-AutoModeNodeRole-RL5Y1Fa3WQn4
+  subnetSelectorTerms:
+    - id: subnet-08a9923d816902fb5 # private1 ap-northeast-2a
+    - id: subnet-0e5b78f642049a24f # private2 ap-northeast-2b
+  securityGroupSelectorTerms:
+    - id: sg-0ba17be11d5b2d352 # EKS 클러스터 보안 그룹

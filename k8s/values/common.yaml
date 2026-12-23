@@ -1,0 +1,16 @@
+# 모든 서비스 공통 값. 서비스별 values 파일이 이 위에 덮어씀
+image:
+  registry: 825651620648.dkr.ecr.ap-northeast-2.amazonaws.com
+
+env:
+  SPRING_PROFILES_ACTIVE: k8s
+  # EKS에서는 Eureka 대신 쿠버네티스 Service 이름으로 서로를 찾음
+  EUREKA_CLIENT_ENABLED: "false"
+  # 컨테이너 메모리의 60%를 힙으로, OOM이면 바로 종료해 쿠버네티스가 다시 띄우게 함
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
+  JWT_PUBLIC_KEY_LOCATION: file:/keys/public.pem
+  SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
+
+# JVM 지표 수집. 서비스 5개가 erp-common 0.4.0 이상으로 배포된 뒤 true로 바꿈
+metrics:
+  enabled: false
