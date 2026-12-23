@@ -13,6 +13,7 @@ DASHBOARDS=(
   "15757 k8s-views-global"       # EKS 클러스터 전체
   "15758 k8s-views-namespaces"   # EKS 네임스페이스(erp)별 파드
   "15760 k8s-views-pods"         # EKS 파드별 CPU, 메모리
+  "4701 jvm-micrometer"          # 서비스별 JVM 힙, GC, 스레드 (erp-common 0.4.0 이상으로 배포된 서비스)
 )
 
 for entry in "${DASHBOARDS[@]}"; do
