@@ -6,6 +6,7 @@
 #
 # 순서: 작업 트리 확인 -> fast-forward -> .env 키와 compose 문법 검사 -> nginx 설정 검사
 #       -> compose.yml이 바뀌었으면 바뀐 서비스만 다시 만들고 healthy까지 대기
+#       -> compose.yml이나 kafka/가 바뀌었으면 없는 Kafka 토픽을 생성
 #       -> nginx 설정이 바뀌었으면 nginx 컨테이너만 다시 만듦
 # 중간에 실패하면 이전 커밋으로 되돌리고 이전 설정으로 다시 띄운 뒤 실패(종료 코드 1)로 끝난다.
 # jenkins/ 폴더(Jenkins 서버 자체)는 반영하지 않는다.
@@ -58,8 +59,10 @@ echo "$CHANGED" | sed 's/^/  /'
 
 COMPOSE_CHANGED=false
 NGINX_CHANGED=false
+KAFKA_CHANGED=false
 grep -qx 'deploy/compose.yml' <<< "$CHANGED" && COMPOSE_CHANGED=true
 grep -q '^deploy/nginx/' <<< "$CHANGED" && NGINX_CHANGED=true
+grep -q '^kafka/' <<< "$CHANGED" && KAFKA_CHANGED=true
 if grep -q '^jenkins/' <<< "$CHANGED"; then
   echo "jenkins/ 변경은 자동 반영하지 않습니다. Jenkins 서버에서 직접 반영해 주세요"
 fi
@@ -97,6 +100,10 @@ apply() {
   if [[ "$COMPOSE_CHANGED" == true ]]; then
     # 설정이 바뀐 서비스만 다시 만들어지고, 모든 서비스가 healthy가 될 때까지 기다림
     compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" || return 1
+  fi
+  # 되돌린 커밋에 kafka/가 없을 수 있으므로 스크립트가 있을 때만 실행
+  if [[ ( "$COMPOSE_CHANGED" == true || "$KAFKA_CHANGED" == true ) && -f ../kafka/create-topics.sh ]]; then
+    compose run --rm -T kafka-init < /dev/null || return 1
   fi
   if [[ "$NGINX_CHANGED" == true ]]; then
     compose up -d --no-deps --force-recreate --wait --wait-timeout 60 nginx || return 1

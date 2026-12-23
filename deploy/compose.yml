@@ -33,6 +33,67 @@ x-health: &health
   start_period: 120s
 
 services:
+  # Dev 전용 단일 KRaft 브로커. 외부 포트는 공개하지 않는다.
+  kafka:
+    <<: *app
+    image: apache/kafka:4.4.0
+    mem_limit: 1024m
+    memswap_limit: 1024m
+    cpus: 1.0
+    environment:
+      CLUSTER_ID: "8Ha-mY7WQXux3Q4Q1qKS2A"
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # 파티션당 로그를 약 256MB로 제한한다. 닫힌 세그먼트만 삭제되므로 세그먼트도 64MB로 줄인다.
+      KAFKA_LOG_RETENTION_BYTES: "268435456"
+      KAFKA_LOG_SEGMENT_BYTES: "67108864"
+      KAFKA_DEFAULT_REPLICATION_FACTOR: "1"
+      KAFKA_MIN_INSYNC_REPLICAS: "1"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: "1"
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+      # Kafka 4.4.0 이미지의 HotSpot Base64 문제 공식 우회 설정.
+      KAFKA_OPTS: "-XX:-UseBASE64Intrinsics"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS='-Xms32m -Xmx128m' /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # 토픽과 DLT 토픽을 생성하고 종료한다. 토픽 정의는 kafka/topics.conf에서 관리한다.
+  # 실행 후 종료되는 컨테이너라 up --wait 대상에서 빼고 sync.sh가 따로 실행한다.
+  kafka-init:
+    image: apache/kafka:4.4.0
+    profiles: ["init"]
+    restart: "no"
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_REPLICATION_FACTOR: "1"
+      KAFKA_MIN_INSYNC_REPLICAS: "1"
+      KAFKA_HEAP_OPTS: "-Xms32m -Xmx128m"
+      KAFKA_OPTS: "-XX:-UseBASE64Intrinsics"
+    command: ["bash", "/opt/erp-kafka/create-topics.sh"]
+    volumes:
+      - ../kafka:/opt/erp-kafka:ro
+    depends_on:
+      kafka: { condition: service_healthy }
+
   erp-discovery:
     <<: *app
     image: ${ECR_REGISTRY}/erp-discovery:${DISCOVERY_TAG}
@@ -219,3 +280,6 @@ services:
       - /var/run:/var/run:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
+
+volumes:
+  kafka-data:
