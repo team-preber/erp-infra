@@ -15,11 +15,13 @@ x-app: &app
 x-java-env: &java-env
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
 
-# Eureka 클라이언트와 JWT 검증 공통
+# Eureka 클라이언트, JWT 검증, Redis 접속 공통
 x-client-env: &client-env
   <<: *java-env
   EUREKA_URL: http://erp-discovery:8761/eureka/
   JWT_PUBLIC_KEY_LOCATION: file:/keys/public.pem
+  REDIS_HOST: redis
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
 
 # JVM 서비스 공통 헬스체크: 10초마다 확인, 5초 안에 응답이 없으면 실패, 연속 3번 실패하면 unhealthy
 # 기동 후 120초 동안의 실패는 횟수에 넣지 않음(JVM 기동 시간)
@@ -115,6 +117,36 @@ services:
       - ../kafka:/opt/erp-kafka:ro
     depends_on:
       kafka: { condition: service_healthy }
+
+  # 인증 및 락 키가 메모리 부족으로 축출되지 않도록 noeviction을 사용한다.
+  redis:
+    <<: *app
+    image: redis:8.2.13
+    # AOF 재작성 및 프로세스 오버헤드를 위해 maxmemory보다 넉넉하게 제한한다.
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.5
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   erp-discovery:
     <<: *app
@@ -328,3 +360,4 @@ configs:
 
 volumes:
   kafka-data:
+  redis-data:
