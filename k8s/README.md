@@ -19,6 +19,7 @@ dev EC2(deploy/compose.yml) 배포와는 따로 동작한다.
 ```bash
 kubectl apply -f k8s/cluster/
 k8s/scripts/create-secrets.sh
+k8s/scripts/deploy-middleware.sh    # Redis, Kafka. 서비스가 erp-redis Secret을 쓰므로 먼저 실행
 ```
 
 Secret 값(DB 계정, JWT 키)은 레포에 두지 않고 로컬 파일에서 읽는다. 경로는 스크립트 상단 참고.
