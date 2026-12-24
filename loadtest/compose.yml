@@ -1,7 +1,7 @@
 # 부하 측정 서버(erp-loadtest) 스택
 # 측정 대상(EC2 MVP, EKS)과 분리된 전용 EC2에서 지표 저장과 화면을 맡음
 # - prometheus: k6 결과와 EKS 에이전트가 밀어 넣는 지표를 받고(remote write), EC2 MVP 수집기를 긁어 옴
-# - grafana: 대시보드 (3000, 보안 그룹에서 허용한 IP만 접속)
+# - grafana: 대시보드와 Slack 알림 (3000, 보안 그룹에서 허용한 IP만 접속)
 # - node-exporter: 측정 서버 자신의 CPU (k6가 한계에 걸리지 않았는지 확인용)
 # k6는 상주하지 않고 scripts/run-k6.sh로 측정할 때만 실행
 name: loadtest
@@ -32,6 +32,8 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD 값이 필요합니다}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
+      # 알림을 보낼 Slack 웹훅 주소. grafana/provisioning/alerting/contact-points.yml에서 사용
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:?SLACK_WEBHOOK_URL 값이 필요합니다}
     ports:
       - "3000:3000"
     volumes:

@@ -1,0 +1,20 @@
+# Slack 연결. 웹훅 주소는 측정 서버의 .env에만 두고 레포에 적지 않는다.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: erp-slack
+    receivers:
+      - uid: erp-slack
+        type: slack
+        settings: &slack
+          url: ${SLACK_WEBHOOK_URL}
+          title: '{{ if eq .Status "firing" }}[발생]{{ else }}[해결]{{ end }} {{ .CommonLabels.alertname }}'
+          text: '{{ range .Alerts }}{{ .Annotations.summary }}{{ "\n" }}{{ end }}'
+  # DLQ 유입용. 새로 들어온 건수만 세므로 시간이 지나면 해결로 바뀐다. 메시지는 DLQ에 남아 있으므로 해결 메시지를 보내지 않는다.
+  - orgId: 1
+    name: erp-slack-dlq
+    receivers:
+      - uid: erp-slack-dlq
+        type: slack
+        disableResolveMessage: true
+        settings: *slack

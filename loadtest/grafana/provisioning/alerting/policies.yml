@@ -1,0 +1,11 @@
+# 이 파일이 Grafana의 알림 정책 전체를 대신한다.
+apiVersion: 1
+policies:
+  - orgId: 1
+    receiver: erp-slack
+    group_by: [alertname, env, topic, application]
+    repeat_interval: 4h
+    routes:
+      - receiver: erp-slack-dlq
+        object_matchers:
+          - [alert_type, "=", dlq]
