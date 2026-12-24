@@ -219,6 +219,7 @@ services:
       DB_PASSWORD: ${ITEM_DB_PASSWORD}
       SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
       INVENTORY_URL: http://erp-inventory:8083
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       GATEWAY_URL: https://dev.hyundaiparts.org
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
@@ -241,6 +242,7 @@ services:
       PROCUREMENT_URL: http://erp-procurement:8084
       USER_URL: http://erp-user:8081
       SALES_URL: http://erp-sales:8085
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       GATEWAY_URL: https://dev.hyundaiparts.org
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
@@ -262,6 +264,9 @@ services:
       USER_URL: http://erp-user:8081
       ITEM_URL: http://erp-item:8082
       INVENTORY_URL: http://erp-inventory:8083
+      # 입고의 재고 반영을 Kafka 메시지로 할지 여부. Inventory가 명령을 처리할 수 있게 된 뒤 "true"로 바꾼다.
+      STOCK_SAGA_ENABLED: "false"
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       GATEWAY_URL: https://dev.hyundaiparts.org
     volumes:
       - /opt/erp/jwt/public.pem:/keys/public.pem:ro
