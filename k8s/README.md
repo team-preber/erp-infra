@@ -7,17 +7,19 @@ dev EC2(deploy/compose.yml) 배포와는 따로 동작한다.
 
 | 경로 | 내용 |
 | --- | --- |
-| `cluster/` | 네임스페이스, 프라이빗 서브넷 NodeClass, amd64 NodePool, ALB IngressClass |
+| `cluster/` | 네임스페이스, 프라이빗 서브넷 NodeClass, 앱용과 Redis, Kafka용 NodePool, ALB IngressClass, EBS StorageClass |
 | `charts/erp-service/` | 서비스 공통 Helm 차트 (Deployment, Service, HPA, PDB, 선택 ConfigMap) |
 | `values/` | 공통 값(`common.yaml`)과 서비스별 값 |
 | `ingress/` | ALB Ingress (`/api` → erp-gateway, `/` → erp-web) |
-| `scripts/` | Secret 생성, 서비스 배포 스크립트 |
+| `middleware/` | Redis, Kafka(각 1개), 토픽 생성 Job, 지표 수집기 |
+| `scripts/` | Secret 생성, 서비스 배포, Redis와 Kafka 배포 스크립트 |
 
 ## 처음 한 번
 
 ```bash
 kubectl apply -f k8s/cluster/
 k8s/scripts/create-secrets.sh
+k8s/scripts/deploy-middleware.sh    # Redis, Kafka. 서비스가 erp-redis Secret을 쓰므로 먼저 실행
 ```
 
 Secret 값(DB 계정, JWT 키)은 레포에 두지 않고 로컬 파일에서 읽는다. 경로는 스크립트 상단 참고.
@@ -30,6 +32,35 @@ kubectl apply -f k8s/ingress/erp-ingress.yaml
 ```
 
 discovery(Eureka)는 EKS에 배포하지 않는다. 서비스끼리는 쿠버네티스 Service 이름(예: `http://erp-user:8081`)으로 호출한다.
+
+## Redis, Kafka
+### 띄우기
+
+1. 아래를 실행한다. Redis 비밀번호(Secret `erp-redis`)는 없을 때만 무작위로 만들고, 이미 있으면 그대로 쓴다
+
+```bash
+kubectl apply -f k8s/cluster/nodepool-erp-stateful.yaml -f k8s/cluster/storageclass-ebs.yaml
+k8s/scripts/deploy-middleware.sh
+```
+
+2. 서비스를 배포한다. `values/common.yaml`의 `redis.enabled`, `kafka.enabled`가 `true`라 백엔드 서비스에 `REDIS_HOST`, `REDIS_PASSWORD`, `SPRING_KAFKA_BOOTSTRAP_SERVERS`가 들어간다
+
+- 토픽은 `kafka/topics.conf`에서 관리한다. 추가한 뒤 `deploy-middleware.sh`를 다시 실행하면 새 토픽만 만들어진다
+- 전용 노드는 taint로 앱 파드를 받지 않고, Redis와 Kafka가 있는 동안 자동 정리되지 않는다. 수명 14일이 지나면 교체되므로 더 오래 쓰려면 교체 시점을 정해 둔다
+- NodePool만 만들면 노드가 뜨지 않는다. `deploy-middleware.sh`를 실행해 파드가 생길 때부터 과금된다
+
+### 철거
+
+서비스가 Redis, Kafka 없이 동작하는 버전으로 먼저 되돌리고 `enabled`를 `false`로 바꿔 배포한 뒤 지운다. PVC를 지우면 EBS 디스크와 데이터가 함께 삭제되며 되돌릴 수 없다.
+
+```bash
+kubectl delete -f k8s/middleware/
+kubectl delete configmap erp-kafka-topics -n erp
+kubectl delete secret erp-redis -n erp
+kubectl delete pvc data-erp-redis-0 data-erp-kafka-0 -n erp
+kubectl get pv,nodeclaims    # 두 디스크와 m7i.large 노드가 사라졌는지 확인
+kubectl delete nodepool erp-stateful
+```
 
 ## 자동 배포 (Jenkins)
 
