@@ -2,7 +2,9 @@
 //   읽기 200 RPS, 쓰기 50 RPS(총 250 RPS)를 고정 도착률로 보냄
 //   읽기 반복 한 번은 요청 하나, 쓰기 반복 한 번은 쓰기 요청 하나와 그에 필요한 목록, 상세 조회
 //   예열 5분 동안 목표 도착률까지 올린 뒤 30분 측정. 예열 구간은 KPI 판정에서 뺀다
-//   TEST 3단계(임계점 기반 부하)는 READ_RATE, WRITE_RATE를 브레이크포인트 결과에 맞춰 준다
+//   TEST 3단계(임계점 기반 부하)는 -e BREAKPOINT_RATE=<브레이크포인트에서 KPI를 지킨 마지막 단계의 처리량> 으로 준다
+//     읽기는 그 값의 80%, 쓰기는 20%가 되어 그 단계와 같은 처리량을 30분 유지한다 (예: 100이면 읽기 80, 쓰기 20)
+//     READ_RATE, WRITE_RATE를 직접 주면 그 값이 우선이다
 //   입출고 단독 처리량(KPI 3.2, 50 RPS): -e READ_RATE=0 -e WRITE_RATE=50 -e WRITE_MODE=stock-io
 //
 // 세션: setup()에서 VU마다 쓸 세션을 초당 LOGIN_RATE건씩 미리 로그인해 둔다 (lib/tokens.js)
@@ -10,15 +12,16 @@
 //   VU가 모자라 목표 처리량을 못 맞추면 dropped_iterations로 드러나며, 이것이 도착률 방식의 정상 동작이다
 //
 // 환경 변수
-//   READ_RATE (200), WRITE_RATE (50), WRITE_MODE (mixed 또는 stock-io)
+//   BREAKPOINT_RATE (없음), READ_RATE (200 또는 BREAKPOINT_RATE x 0.8), WRITE_RATE (50 또는 BREAKPOINT_RATE x 0.2)
+//   WRITE_MODE (mixed 또는 stock-io)
 //   WARMUP (5m), DURATION (30m), MAX_VUS (600, 읽기와 쓰기 처리량 비율대로 나눔)
 //   LOGIN_POOL (MAX_VUS), LOGIN_RATE (5), SCALE (current), PAGE_SIZE (20)
-import { setWarmup, durationMs, kpiThresholds, intEnv } from './lib/config.js';
+import { setWarmup, durationMs, kpiThresholds, intEnv, loadDefault } from './lib/config.js';
 import { readIteration, writeIteration } from './lib/workload.js';
 import { createSessionPool, poolSize } from './lib/tokens.js';
 
-const READ_RATE = intEnv('READ_RATE', 200);
-const WRITE_RATE = intEnv('WRITE_RATE', 50);
+const READ_RATE = intEnv('READ_RATE', loadDefault(200, 0.8));
+const WRITE_RATE = intEnv('WRITE_RATE', loadDefault(50, 0.2));
 const WRITE_MODE = __ENV.WRITE_MODE || 'mixed';
 const WARMUP = __ENV.WARMUP || '5m';
 const DURATION = __ENV.DURATION || '30m';

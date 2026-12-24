@@ -7,7 +7,7 @@
 #
 # 실행마다 결과를 loadtest/results 에 남김
 #   results/<testid>-<시나리오>/console.log   k6 터미널 출력 전체 (화면에도 그대로 보임)
-#   results/<testid>-<시나리오>/summary.json  k6 종료 요약 (--summary-export)
+#   results/<testid>-<시나리오>/summary.json  k6 종료 요약 (--summary-export, setup_data 의 세션 토큰은 지우고 저장)
 #   results/<testid>-<시나리오>/meta.txt      실행 정보 (인자, 메모, 시각, 종료 코드, 시나리오 체크섬, Grafana 시간 범위)
 #   results/runs.csv                          실행당 한 줄 (요청 수, 초당 요청 수, 실패율, 전체 P95)
 # threshold로 중단되거나 Ctrl+C로 끊어도 기록을 남기고, 종료 코드는 k6의 종료 코드를 그대로 돌려줌
@@ -77,6 +77,32 @@ PY
   fi
 }
 
+# k6는 summary.json 의 setup_data 에 setup()이 돌려준 값을 그대로 적는다
+# 세션 풀을 쓰는 시나리오(breakpoint, load-rps)는 여기에 Access Token, Refresh Token 이 들어가므로
+# 결과 폴더를 공유하거나 커밋해도 토큰이 새지 않게 지운다. 지우지 못하면 경고만 남긴다
+strip_setup_data() {
+  local file="$run_dir/summary.json"
+  [ -s "$file" ] || return 0
+  grep -q '"setup_data"' "$file" || return 0
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -I - "$file" <<'PY' && return 0
+import json, os, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as source:
+    summary = json.load(source)
+summary.pop("setup_data", None)
+temp = path + ".tmp"
+with open(temp, "w", encoding="utf-8") as target:
+    json.dump(summary, target, ensure_ascii=False, indent=4)
+    target.write("\n")
+os.replace(temp, path)
+PY
+  elif command -v jq >/dev/null 2>&1; then
+    jq 'del(.setup_data)' "$file" >"$file.tmp" && mv "$file.tmp" "$file" && return 0
+  fi
+  echo "경고: summary.json 의 setup_data(세션 토큰)를 지우지 못했습니다. 공유하기 전에 직접 지우세요: $file" >&2
+}
+
 started_kst="$(seoul_now '%Y-%m-%d %H:%M:%S')"
 started_epoch="$(date +%s)"
 echo "대상 ${target} (${base_url}), 시나리오 ${scenario}, testid ${testid}"
@@ -102,6 +128,8 @@ docker run --rm --network host \
 k6_exit="${PIPESTATUS[0]}"
 set -e
 trap - INT TERM
+
+strip_setup_data
 
 finished_kst="$(seoul_now '%Y-%m-%d %H:%M:%S')"
 finished_epoch="$(date +%s)"

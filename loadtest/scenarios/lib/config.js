@@ -96,3 +96,15 @@ export function intEnv(name, fallback) {
   const value = __ENV[name];
   return value === undefined || value === '' ? fallback : Number(value);
 }
+
+// 브레이크포인트 기준 처리량: breakpoint.js에서 KPI를 지킨 마지막 단계의 총 처리량(초당 반복 수)
+//   예: 100 단계까지 통과하고 150 단계에서 멈췄으면 -e BREAKPOINT_RATE=100
+//   이 값을 주면 load-rps, load-users, spike, soak의 부하 기본값을 이 값에 배수를 곱해 정한다
+//   VUS, READ_RATE처럼 개별 환경 변수를 함께 주면 그 값이 우선이다
+//   주지 않거나 0이면 KPI 정의서 2.2의 부하(동시 사용자 250명, 250 RPS)를 그대로 쓴다
+export const BREAKPOINT_RATE = intEnv('BREAKPOINT_RATE', 0);
+
+// 부하 기본값: BREAKPOINT_RATE가 있으면 그 값 x factor, 없으면 KPI 기본값
+export function loadDefault(kpiDefault, factor) {
+  return BREAKPOINT_RATE > 0 ? Math.max(1, Math.round(BREAKPOINT_RATE * factor)) : kpiDefault;
+}
