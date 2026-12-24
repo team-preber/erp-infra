@@ -1,6 +1,8 @@
 # 측정 서버에서만 생기는 파일
 .env
-grafana/dashboards/
+# 공개 대시보드는 scripts/fetch-dashboards.sh로 받음. 직접 만든 대시보드만 레포에 둠
+grafana/dashboards/*
+!grafana/dashboards/erp-distributed-lock.json
 
 # 실행 기록 (scripts/run-k6.sh가 실행마다 남김)
 results/
