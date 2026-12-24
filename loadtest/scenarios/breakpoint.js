@@ -2,6 +2,7 @@
 //   총 50 RPS(읽기 80%, 쓰기 20%)에서 시작해 3분마다 50 RPS씩 올림
 //   API별 P95 목표를 넘거나 5xx와 타임아웃이 0.1%를 넘으면 바로 멈춤(abortOnFail)
 //   중단 판정은 테스트 시작부터의 누적 P95라서 실제로 꺾인 시점보다 늦게 멈춘다
+//   유예(ABORT_DELAY)가 끝난 직후에는 표본이 적어 한두 건의 느린 응답으로 멈출 수 있다 (k6 threshold에 최소 표본 수 조건이 없음)
 //   임계점은 중단 시각이 아니라 Grafana에서 P95가 꺾여 오르기 시작한 단계의 처리량으로 읽는다
 //   그 직전 단계의 처리량으로 부하 테스트(load-rps.js)를 돌린다
 //   처음부터 목표를 넘는 API가 있으면 첫 단계에서 멈추므로 ABORT_EXCLUDE로 중단 대상에서 뺀다
@@ -13,11 +14,11 @@
 //
 // 환경 변수
 //   START_RATE (50), STEP_RATE (50), STEP_DURATION (3m), MAX_RATE (1000), MAX_VUS (600, 읽기와 쓰기 비율대로 나눔)
-//   ABORT_DELAY (1m, 시작 직후 판정을 미루는 시간), ABORT_EXCLUDE (빈 값, 중단 대상에서 뺄 api 태그 목록)
+//   ABORT_DELAY (1m, 부하 시작 직후 판정을 미루는 시간. setup 예상 시간을 더해 적용), ABORT_EXCLUDE (빈 값, 중단 대상에서 뺄 api 태그 목록)
 //   LOGIN_POOL (MAX_VUS), LOGIN_RATE (5), SCALE (current), PAGE_SIZE (20)
-import { kpiThresholds, intEnv, listEnv } from './lib/config.js';
+import { kpiThresholds, intEnv, listEnv, durationMs } from './lib/config.js';
 import { readIteration, writeIteration } from './lib/workload.js';
-import { createSessionPool, poolSize } from './lib/tokens.js';
+import { createSessionPool, poolSize, poolSetupSeconds } from './lib/tokens.js';
 
 const START_RATE = intEnv('START_RATE', 50);
 const STEP_RATE = intEnv('STEP_RATE', 50);
@@ -28,6 +29,10 @@ const ABORT_DELAY = __ENV.ABORT_DELAY || '1m';
 const READ_SHARE = 0.8;
 const READ_VUS = Math.max(1, Math.round(MAX_VUS * READ_SHARE));
 const WRITE_VUS = Math.max(1, MAX_VUS - READ_VUS);
+const POOL_SIZE = poolSize(READ_VUS + WRITE_VUS);
+// k6는 중단 판정 지연을 setup을 포함한 테스트 시작부터 잰다
+// setup(세션 풀 로그인)이 길면 부하가 시작되자마자 첫 응답 몇 개로 중단되므로 setup 예상 시간을 더한다
+const ABORT_DELAY_SEC = Math.round(durationMs(ABORT_DELAY) / 1000) + poolSetupSeconds(POOL_SIZE);
 
 // 단계마다 처리량을 바로 올리고 STEP_DURATION 동안 유지
 function stages(share) {
@@ -58,12 +63,12 @@ export const options = {
     reads: arrivalScenario(READ_SHARE, 'reads', READ_VUS),
     writes: arrivalScenario(1 - READ_SHARE, 'writes', WRITE_VUS),
   },
-  thresholds: kpiThresholds({ phase: 'main', abortOnFail: true, delayAbortEval: ABORT_DELAY, abortExclude: listEnv('ABORT_EXCLUDE') }),
+  thresholds: kpiThresholds({ phase: 'main', abortOnFail: true, delayAbortEval: `${ABORT_DELAY_SEC}s`, abortExclude: listEnv('ABORT_EXCLUDE') }),
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
 };
 
 export function setup() {
-  return createSessionPool(poolSize(READ_VUS + WRITE_VUS));
+  return createSessionPool(POOL_SIZE);
 }
 
 export function reads(data) {
