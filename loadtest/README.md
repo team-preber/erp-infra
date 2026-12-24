@@ -71,6 +71,7 @@ cd /opt/erp-loadtest
   - Redis Dashboard for Prometheus Redis Exporter: Redis 메모리, 키 개수, 캐시 적중률, 명령 처리량
   - Kafka Exporter Overview: 토픽별 발행량, 소비량, 밀린 메시지 수. 메시지를 소비하는 앱이 있어야 표시됨
   - JVM (Micrometer): 서비스별 힙, GC, 스레드, 요청 수. 위쪽에서 서비스(application)와 instance를 고름
+  - Spring Boot Cache (3.x): 서비스와 캐시 이름별 적중률, 적중 수, 미적중 수. Redis 캐시와 캐시 통계를 켠 서비스만 표시되고, Redis 캐시는 Cache Size가 비어 있음
 
 ## 처음 구성 (참고)
 

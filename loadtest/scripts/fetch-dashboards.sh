@@ -16,11 +16,12 @@ DASHBOARDS=(
   "763 redis"                    # Redis 메모리, 키 개수, 캐시 적중률
   "7589 kafka"                   # Kafka 토픽별 발행량, 소비량, 밀린 메시지 수 (소비하는 앱이 있어야 표시됨)
   "4701 jvm-micrometer"          # 서비스별 JVM 힙, GC, 스레드 (erp-common 0.4.0 이상으로 배포된 서비스)
+  "21303 spring-cache"           # 서비스, 캐시 이름별 적중률 (Redis 캐시와 캐시 통계를 켠 서비스)
 )
 
 for entry in "${DASHBOARDS[@]}"; do
   read -r id name <<<"$entry"
   curl -fsSL "https://grafana.com/api/dashboards/${id}/revisions/latest/download" \
-    | sed -E 's/\$\{DS_[A-Za-z0-9_]+\}/prometheus/g' > "$DIR/${name}.json"
+    | sed -E 's/\$\{DS[_-][A-Za-z0-9_-]+\}/prometheus/g' > "$DIR/${name}.json"
   echo "받음: ${name} (${id})"
 done
