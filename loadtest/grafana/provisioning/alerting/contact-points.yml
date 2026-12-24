@@ -9,7 +9,8 @@ contactPoints:
         settings: &slack
           url: ${SLACK_WEBHOOK_URL}
           title: '{{ if eq .Status "firing" }}[발생]{{ else }}[해결]{{ end }} {{ .CommonLabels.alertname }}'
-          text: '{{ range .Alerts }}{{ .Annotations.summary }}{{ "\n" }}{{ end }}'
+          # 여러 대상 중 일부만 복구되면 제목은 [발생]이므로, 복구된 대상은 본문에 따로 표시한다.
+          text: '{{ range .Alerts.Firing }}{{ .Annotations.summary }}{{ "\n" }}{{ end }}{{ range .Alerts.Resolved }}(해결) {{ .Annotations.summary }}{{ "\n" }}{{ end }}'
   # DLQ 유입용. 새로 들어온 건수만 세므로 시간이 지나면 해결로 바뀐다. 메시지는 DLQ에 남아 있으므로 해결 메시지를 보내지 않는다.
   - orgId: 1
     name: erp-slack-dlq

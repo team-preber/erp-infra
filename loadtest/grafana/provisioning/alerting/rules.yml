@@ -8,6 +8,7 @@ groups:
     interval: 1m
     rules:
       # PO 입고는 5분마다 명령을 다시 보내 약 6분마다 다시 실패할 수 있다. 그 사이 해결로 바뀌지 않게 10분을 본다.
+      # increase는 새 토픽의 첫 메시지와 수집이 끊긴 동안 들어온 메시지를 세지 않으므로, 10분 전까지의 마지막 값과 비교한다.
       - uid: erp-dlq-inflow
         title: DLQ 유입
         condition: C
@@ -15,7 +16,7 @@ groups:
         noDataState: KeepLast
         execErrState: KeepLast
         annotations:
-          summary: '환경 {{ $labels.env }}, 토픽 {{ $labels.topic }}, 최근 10분 약 {{ printf "%.0f" $values.A.Value }}건. 자동으로 다시 처리되지 않으니 확인하세요.'
+          summary: '환경 {{ $labels.env }}, 토픽 {{ $labels.topic }}, 최근 10분 {{ printf "%.0f" $values.A.Value }}건. 자동으로 다시 처리되지 않으니 확인하세요.'
         labels:
           alert_type: dlq
         data:
@@ -26,7 +27,10 @@ groups:
               refId: A
               instant: true
               expr: >-
-                sum by (env, topic) (increase(kafka_topic_partition_current_offset{topic=~".*-dlt"}[10m]))
+                sum by (env, topic) (clamp_min(
+                max by (env, topic, partition) (kafka_topic_partition_current_offset{topic=~".*-dlt"})
+                - (max by (env, topic, partition) (last_over_time(kafka_topic_partition_current_offset{topic=~".*-dlt"}[1d] offset 10m))
+                or max by (env, topic, partition) (kafka_topic_partition_current_offset{topic=~".*-dlt"}) * 0), 0))
           - refId: C
             datasourceUid: __expr__
             model:
@@ -36,6 +40,7 @@ groups:
               conditions:
                 - evaluator: { type: gt, params: [0] }
       # 여러 서버가 같은 DB의 건수를 보고하므로 sum이 아니라 max를 쓴다.
+      # 한 서비스의 지표만 사라지면 KeepLast가 적용되지 않으므로, 최근 1일의 마지막 값을 대신 쓴다.
       - uid: erp-outbox-failed
         title: Outbox 발행 실패
         condition: C
@@ -53,6 +58,7 @@ groups:
               instant: true
               expr: >-
                 max by (env, application) (erp_outbox_failed)
+                or max by (env, application) (last_over_time(erp_outbox_failed[1d]))
           - refId: C
             datasourceUid: __expr__
             model:
@@ -61,7 +67,7 @@ groups:
               expression: A
               conditions:
                 - evaluator: { type: gt, params: [0] }
-      # FAILED가 되기까지 약 20분이 걸리므로 Kafka 중단은 이 규칙으로 먼저 안다.
+      # FAILED가 되기까지 약 20분이 걸리므로 Kafka 중단은 이 규칙으로 먼저 안다. 지표가 사라지면 위와 같이 마지막 값을 쓴다.
       - uid: erp-outbox-delayed
         title: Outbox 발행 지연
         condition: C
@@ -79,6 +85,7 @@ groups:
               instant: true
               expr: >-
                 max by (env, application) (erp_outbox_oldest_pending_age_seconds)
+                or max by (env, application) (last_over_time(erp_outbox_oldest_pending_age_seconds[1d]))
           - refId: C
             datasourceUid: __expr__
             model:

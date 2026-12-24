@@ -84,7 +84,7 @@ Grafana가 1분마다 지표를 확인해 Slack으로 알린다. 설정은 `graf
 | 지표 수집 실패 | 서비스나 `kafka-exporter`의 지표를 5분 넘게 받지 못함 |
 | 지표 수집기 중단 | dev 서버의 서비스 또는 Kafka 지표가 하나도 들어오지 않음 |
 
-- **측정 서버를 끄면 알림도 멈춘다.** 꺼진 동안 DLQ에 들어온 메시지는 다시 켜도 알리지 않으므로 건수를 직접 확인한다.
+- **측정 서버를 끄면 알림도 멈춘다.** 꺼진 동안 DLQ에 들어온 메시지는 다시 켜도 알리지 않을 수 있으므로 건수를 직접 확인한다.
 - DLQ 메시지는 자동으로 다시 처리되지 않고 Kafka에 남으므로, DLQ 유입은 해결 메시지를 보내지 않는다.
 - Outbox 알림은 erp-common 0.5.0 이상으로 배포된 서비스부터 동작한다.
 - EKS는 DLQ와 Outbox 지표가 수집되면 함께 알린다. 지표 수집 실패와 중단은 dev 서버만 확인한다.
@@ -93,7 +93,7 @@ Grafana가 1분마다 지표를 확인해 Slack으로 알린다. 설정은 `graf
 ```bash
 cd /opt/erp-loadtest
 read -rsp '웹훅 주소: ' url; echo
-echo "SLACK_WEBHOOK_URL=$url" | sudo tee -a .env > /dev/null
+printf '\nSLACK_WEBHOOK_URL=%s\n' "$url" | sudo tee -a .env > /dev/null
 unset url
 sudo docker compose up -d grafana
 ```
