@@ -45,6 +45,12 @@ x-metrics-agent-config: &metrics-agent-config |
     # 측정 서버(erp-loadtest)의 VPC 내부 IP. 측정 서버 보안 그룹에서 VPC 대역만 9090 허용
     - url: http://10.0.17.131:9090/api/v1/write
   scrape_configs:
+    - job_name: redis
+      static_configs:
+        - targets: ["redis-exporter:9121"]
+    - job_name: kafka
+      static_configs:
+        - targets: ["kafka-exporter:9308"]
     # erp-common 0.4.0 이상으로 배포된 서비스부터 수집된다. erp-gateway는 공통 모듈을 쓰지 않아 제외한다.
     - job_name: jvm
       metrics_path: /actuator/prometheus
@@ -321,7 +327,8 @@ services:
       - /:/host:ro,rslave
 
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    # Docker 29의 containerd 이미지 저장소는 0.56부터 containerd 소켓(/var/run에 포함)으로 읽는다. 이전 버전은 컨테이너별 지표가 나오지 않는다.
+    image: ghcr.io/google/cadvisor:0.56.2
     restart: unless-stopped
     mem_limit: 128m
     # 컨테이너별 CPU, 메모리만 필요해 수집 항목과 주기를 줄여 앱 서버 부담을 낮춤
@@ -340,6 +347,28 @@ services:
       - /var/run:/var/run:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
+
+  # Redis, Kafka 지표를 Prometheus 형식으로 바꾼다. metrics-agent만 접속하므로 포트를 공개하지 않는다.
+  redis-exporter:
+    <<: *app
+    image: oliver006/redis_exporter:v1.100.0
+    mem_limit: 64m
+    memswap_limit: 64m
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    depends_on:
+      redis: { condition: service_healthy }
+
+  kafka-exporter:
+    <<: *app
+    image: danielqsj/kafka-exporter:v1.12.0
+    mem_limit: 64m
+    memswap_limit: 64m
+    command:
+      - --kafka.server=kafka:9092
+    depends_on:
+      kafka: { condition: service_healthy }
 
   # 내부 네트워크의 지표를 모아 측정 서버 Prometheus로 보낸다(EKS의 eks-agent와 같은 방식). 저장과 조회는 하지 않는다.
   metrics-agent:
