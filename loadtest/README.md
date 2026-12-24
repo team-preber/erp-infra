@@ -19,7 +19,7 @@ erp-loadtest (EC2, c7i.xlarge, 퍼블릭 서브넷)
 | --- | --- |
 | `compose.yml` | 측정 서버의 Prometheus, Grafana, node-exporter |
 | `prometheus/prometheus.yml` | EC2 MVP 수집 대상, 측정 서버 자신 |
-| `grafana/` | 데이터 소스와 대시보드 자동 등록. 대시보드 JSON은 `scripts/fetch-dashboards.sh`가 grafana.com에서 받음 |
+| `grafana/` | 데이터 소스, 대시보드, Slack 알림 자동 등록. 공개 대시보드 JSON은 `scripts/fetch-dashboards.sh`가 grafana.com에서 받고, 직접 만든 분산 락 대시보드만 레포에 둠 |
 | `scripts/setup.sh` | 측정 서버 최초 설정 (Docker 설치, 대시보드 받기, 스택 기동) |
 | `scripts/run-k6.sh` | 시나리오 실행 (`ec2` 또는 `eks`) |
 | `scenarios/` | k6 시나리오. `smoke.js`는 파이프라인 확인용 |
@@ -71,10 +71,40 @@ cd /opt/erp-loadtest
   - Redis Dashboard for Prometheus Redis Exporter: Redis 메모리, 키 개수, 캐시 적중률, 명령 처리량
   - Kafka Exporter Overview: 토픽별 발행량, 소비량, 밀린 메시지 수. 메시지를 소비하는 앱이 있어야 표시됨
   - JVM (Micrometer): 서비스별 힙, GC, 스레드, 요청 수. 위쪽에서 서비스(application)와 instance를 고름
+  - Spring Boot Cache (3.x): 서비스와 캐시 이름별 적중률, 적중 수, 미적중 수. Redis 캐시와 캐시 통계를 켠 서비스만 표시되고, Redis 캐시는 Cache Size가 비어 있음
+  - ERP 분산 락: `@DistributedLock`의 대기 시간, 보유 시간, 409와 503 건수, 지금 잡힌 락. 위쪽 `환경`에서 `ec2`(dev 서버)와 `eks`를 고름. 락을 한 번 이상 쓴 서비스만 표시됨
+
+## Slack 알림
+
+Grafana가 1분마다 지표를 확인해 Slack으로 알린다. 설정은 `grafana/provisioning/alerting/`에 있다.
+
+| 알림 | 조건 |
+| --- | --- |
+| DLQ 유입 | `-dlt` 토픽에 최근 10분 안에 새 메시지가 들어옴 |
+| Outbox 발행 실패 | 발행을 포기한 메시지가 1건 이상 |
+| Outbox 발행 지연 | 가장 오래된 메시지가 120초 넘게 대기 |
+| 지표 수집 실패 | 서비스나 `kafka-exporter`의 지표를 5분 넘게 받지 못함 |
+| 지표 수집기 중단 | dev 서버의 서비스 또는 Kafka 지표가 하나도 들어오지 않음 |
+
+- **측정 서버를 끄면 알림도 멈춘다.** 꺼진 동안 DLQ에 들어온 메시지는 다시 켜도 알리지 않을 수 있으므로 건수를 직접 확인한다.
+- DLQ 메시지는 자동으로 다시 처리되지 않고 Kafka에 남으므로, DLQ 유입은 해결 메시지를 보내지 않는다.
+- Outbox 알림은 erp-common 0.5.0 이상으로 배포된 서비스부터 동작한다.
+- EKS는 DLQ와 Outbox 지표가 수집되면 함께 알린다. 지표 수집 실패와 중단은 dev 서버만 확인한다.
+- 웹훅 주소는 측정 서버의 `.env`에만 둔다. 아래처럼 입력하면 터미널 기록에 남지 않는다.
+
+```bash
+cd /opt/erp-loadtest
+read -rsp '웹훅 주소: ' url; echo
+printf '\nSLACK_WEBHOOK_URL=%s\n' "$url" | sudo tee -a .env > /dev/null
+unset url
+sudo docker compose up -d grafana
+```
+
+알림 설정 파일만 바꿨을 때는 `sudo docker compose restart grafana`로 반영한다.
 
 ## 처음 구성 (참고)
 
-- 측정 서버: `GRAFANA_ADMIN_PASSWORD=... sudo -E loadtest/scripts/setup.sh`
+- 측정 서버: `GRAFANA_ADMIN_PASSWORD=... SLACK_WEBHOOK_URL=... sudo -E loadtest/scripts/setup.sh`
 - EKS 에이전트: `helm upgrade --install eks-agent prometheus-community/prometheus --version 31.3.1 -n monitoring --create-namespace -f loadtest/eks-agent/values.yaml`
 - 보안 그룹
   - `erp-loadtest-sg`: 3000(Grafana)과 22는 허용한 IP만, 9090(remote write)은 VPC 대역만

@@ -45,18 +45,41 @@ cd /opt/erp-loadtest
 ./scripts/run-k6.sh ec2 load-users.js -e VUS=500
 # 3-3. 목표 처리량 250 RPS (읽기 200, 쓰기 50)
 ./scripts/run-k6.sh ec2 load-rps.js
-# 임계점 기반 부하: 브레이크포인트에서 찾은 직전 단계 처리량으로
-./scripts/run-k6.sh ec2 load-rps.js -e READ_RATE=240 -e WRITE_RATE=60
+# 임계점 기반 부하: 브레이크포인트에서 KPI를 지킨 마지막 단계의 처리량으로 (아래 "임계점 기반 부하" 참고)
+./scripts/run-k6.sh ec2 load-rps.js -e BREAKPOINT_RATE=100
+./scripts/run-k6.sh ec2 load-users.js -e BREAKPOINT_RATE=100
 # 입출고 단독 50 RPS (KPI 3.2 도전 과제)
 ./scripts/run-k6.sh ec2 load-rps.js -e READ_RATE=0 -e WRITE_RATE=50 -e WRITE_MODE=stock-io
 
 # 4. 스파이크 (약 11분)
 ./scripts/run-k6.sh ec2 spike.js
+./scripts/run-k6.sh ec2 spike.js -e BREAKPOINT_RATE=100
 
 # 5. 내구 (1시간, 2시간은 DURATION=2h)
 ./scripts/run-k6.sh ec2 soak.js
 ./scripts/run-k6.sh ec2 soak.js -e DURATION=2h
+./scripts/run-k6.sh ec2 soak.js -e BREAKPOINT_RATE=100
 ```
+
+### 임계점 기반 부하
+
+KPI 정의서의 부하(동시 사용자 250명, 250 RPS)는 대상 서버의 한계와 무관한 고정값이다. 한계가 그보다 낮은 서버에서는 모든 시나리오가 처음부터 무너져 비교할 값이 남지 않는다.
+그래서 브레이크포인트 결과를 `BREAKPOINT_RATE` 하나로 넘기면 나머지 시나리오의 부하가 그 값에 맞춰진다.
+
+- `BREAKPOINT_RATE` 는 breakpoint.js에서 KPI를 지킨 마지막 단계의 총 처리량(초당 반복 수)이다. 100 단계까지 통과하고 150 단계에서 멈췄으면 100
+- 대상마다 따로 정한다. dev(EC2)와 운영(EKS)은 각자의 브레이크포인트 결과를 쓴다
+- 개별 환경 변수(`VUS`, `READ_RATE` 등)를 함께 주면 그 값이 우선이다
+- 주지 않으면 KPI 기본값 그대로다
+
+| 시나리오 | 계산 | `BREAKPOINT_RATE=100` 일 때 | 근거 |
+| --- | --- | --- | --- |
+| `load-rps.js` | 읽기 x 0.8, 쓰기 x 0.2 | 읽기 80, 쓰기 20 RPS | 통과한 마지막 단계와 같은 처리량을 30분 유지 |
+| `load-users.js` | 사용자 x 2 | 200명 | 사용자 한 명이 1~3초(평균 2초)를 쉬어 초당 약 0.5번 반복하므로 같은 처리량 |
+| `spike.js` | 평소 x 2, 급증 x 8 | 200명에서 800명 | 평소는 위와 같고, 급증은 평소의 4배(기본값 250명과 1,000명의 비율) |
+| `soak.js` | 사용자 x 1.6 | 160명 | 통과한 마지막 단계 처리량의 약 80%를 1시간 유지 |
+
+- 사용자 수 계산은 반복 사이 대기가 기본값(1~3초)일 때만 맞다. `THINK_MIN`, `THINK_MAX` 를 바꾸면 `VUS` 를 직접 준다
+- 응답이 느려지면 사용자 한 명의 반복 속도도 느려지므로 동시 사용자 시나리오의 실제 처리량은 계산보다 낮을 수 있다
 
 - 1년 후 규모 시드를 넣은 DB에서는 모든 시나리오에 `-e SCALE=year1` 을 붙인다 (계정, 창고, 부품 범위가 바뀜)
 - 짧게 확인할 때: `-e VUS=3 -e RAMP=10s -e WARMUP=20s -e DURATION=1m`, `-e READ_RATE=4 -e WRITE_RATE=1 -e WARMUP=20s -e DURATION=1m`
@@ -76,11 +99,12 @@ docker run --rm -v "$PWD/loadtest/scenarios:/scenarios:ro" -e BASE_URL=https://d
 | `PAGE_SIZE` | `20` | 모두 | 목록 페이지 크기 (서버 최대 50) |
 | `REQUEST_TIMEOUT` | `10s` | 모두 | 요청 제한 시간. 넘으면 타임아웃으로 실패 집계 |
 | `REFRESH_AFTER_SEC` | `240` | 모두 | 토큰 재발급 주기 (Access Token 만료 5분) |
-| `VUS` | `250` | load-users, soak | 동시 사용자 수. 본사 20%, 지점 80%로 나눔 |
+| `BREAKPOINT_RATE` | 없음 | load-rps, load-users, spike, soak | 브레이크포인트에서 KPI를 지킨 마지막 단계의 처리량. 주면 아래 부하 기본값이 이 값에 맞춰짐 ("임계점 기반 부하" 참고) |
+| `VUS` | `250` 또는 `BREAKPOINT_RATE` x 2 (soak은 x 1.6) | load-users, soak | 동시 사용자 수. 본사 20%, 지점 80%로 나눔 |
 | `RAMP`, `WARMUP`, `DURATION` | `1m`, `5m`, `30m` (soak은 `1h`) | load-users, soak | 램프업, 예열(램프업 포함), 측정 시간 |
 | `WRITE_PERCENT` | `20` | load-users, spike, soak | 반복 중 쓰기 비율 |
 | `THINK_MIN`, `THINK_MAX` | `1`, `3` | load-users, spike, soak | 반복 사이 대기(초) |
-| `READ_RATE`, `WRITE_RATE` | `200`, `50` | load-rps | 초당 읽기, 쓰기 반복 수 |
+| `READ_RATE`, `WRITE_RATE` | `200`, `50` 또는 `BREAKPOINT_RATE` x 0.8, x 0.2 | load-rps | 초당 읽기, 쓰기 반복 수 |
 | `WRITE_MODE` | `mixed` | load-rps | `stock-io` 이면 입출고 동작만 |
 | `MAX_VUS` | `600` | load-rps, breakpoint | VU 상한. 읽기와 쓰기 비율대로 나누고 시작할 때 모두 만들어 둠(실행 중에는 늘리지 않음) |
 | `LOGIN_POOL` | `MAX_VUS` | load-rps, breakpoint | setup에서 미리 만들 세션 수(VU 번호와 1대1). 시드 계정 수를 넘지 않음 |
@@ -88,7 +112,8 @@ docker run --rm -v "$PWD/loadtest/scenarios:/scenarios:ro" -e BASE_URL=https://d
 | `START_RATE`, `STEP_RATE`, `STEP_DURATION`, `MAX_RATE` | `50`, `50`, `3m`, `1000` | breakpoint | 시작 처리량, 증가 폭, 단계 시간, 최대 처리량 |
 | `ABORT_DELAY` | `1m` | breakpoint | 부하 시작 직후 중단 판정을 미루는 시간. k6는 이 지연을 setup 포함 테스트 시작부터 재므로 세션 풀 setup 예상 시간(로그인 건수 / LOGIN_RATE x 1.5)을 더해 적용 |
 | `ABORT_EXCLUDE` | 빈 값 | breakpoint | 쉼표로 구분한 api 태그 목록. P95 판정은 하되 중단 대상에서만 뺌 (5xx와 타임아웃 중단 조건은 유지). 예: `stock_all,stock_warehouse` |
-| `BASE_VUS`, `SPIKE_VUS`, `STEADY`, `SPIKE`, `RECOVERY` | `250`, `1000`, `3m`, `3m`, `3m` | spike | 기본 인원, 급증 인원, 각 구간 시간 |
+| `BASE_VUS`, `SPIKE_VUS` | `250`, `1000` 또는 `BREAKPOINT_RATE` x 2, x 8 | spike | 평소 인원, 급증 인원 |
+| `STEADY`, `SPIKE`, `RECOVERY`, `SPIKE_RAMP` | `3m`, `3m`, `3m`, `10s` | spike | 각 구간 시간, 급증과 복귀에 걸리는 시간 |
 | `SMOKE_WRITES` | `1` | smoke-api | `0` 이면 조회만 |
 
 ## 판정 기준
