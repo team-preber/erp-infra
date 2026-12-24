@@ -19,7 +19,7 @@ erp-loadtest (EC2, c7i.xlarge, 퍼블릭 서브넷)
 | --- | --- |
 | `compose.yml` | 측정 서버의 Prometheus, Grafana, node-exporter |
 | `prometheus/prometheus.yml` | EC2 MVP 수집 대상, 측정 서버 자신 |
-| `grafana/` | 데이터 소스, 대시보드, Slack 알림 자동 등록. 공개 대시보드 JSON은 `scripts/fetch-dashboards.sh`가 grafana.com에서 받고, 직접 만들거나 고친 대시보드는 `grafana/dashboards/`에 둠 |
+| `grafana/` | 데이터 소스, 대시보드, Slack 알림 자동 등록. 공개 대시보드 JSON은 `scripts/fetch-dashboards.sh`가 grafana.com에서 받고, 직접 만든 분산 락 대시보드만 레포에 둠 |
 | `scripts/setup.sh` | 측정 서버 최초 설정 (Docker 설치, 대시보드 받기, 스택 기동) |
 | `scripts/run-k6.sh` | 시나리오 실행 (`ec2` 또는 `eks`) |
 | `scenarios/` | k6 시나리오. `smoke.js`는 파이프라인 확인용 |
@@ -69,11 +69,10 @@ cd /opt/erp-loadtest
   - Cadvisor exporter: EC2 MVP 컨테이너별 사용량
   - Kubernetes Views (Global, Namespaces, Pods): EKS 파드 CPU, 메모리, 파드 수
   - Redis Dashboard for Prometheus Redis Exporter: Redis 메모리, 키 개수, 캐시 적중률, 명령 처리량
-  - Kafka Exporter Overview: 토픽별 발행량, 소비량, 밀린 메시지 수. 소비량과 밀린 메시지 수는 메시지를 소비하는 앱이 있어야 표시됨
+  - Kafka Exporter Overview: 토픽별 발행량, 소비량, 밀린 메시지 수. 메시지를 소비하는 앱이 있어야 표시됨
   - JVM (Micrometer): 서비스별 힙, GC, 스레드, 요청 수. 위쪽에서 서비스(application)와 instance를 고름
   - Spring Boot Cache (3.x): 서비스와 캐시 이름별 적중률, 적중 수, 미적중 수. Redis 캐시와 캐시 통계를 켠 서비스만 표시되고, Redis 캐시는 Cache Size가 비어 있음
-  - ERP 분산 락: `@DistributedLock`의 대기 시간, 보유 시간, 409와 503 건수, 지금 잡힌 락. 락을 한 번 이상 쓴 서비스만 표시됨
-- Redis, Kafka, JVM, Spring Boot Cache, ERP 분산 락은 위쪽 `환경`에서 `ec2`(dev 서버)와 `eks`를 골라 본다. 이 5개는 레포의 JSON을 고쳐서 바꾼다
+  - ERP 분산 락: `@DistributedLock`의 대기 시간, 보유 시간, 409와 503 건수, 지금 잡힌 락. 위쪽 `환경`에서 `ec2`(dev 서버)와 `eks`를 고름. 락을 한 번 이상 쓴 서비스만 표시됨
 
 ## Slack 알림
 

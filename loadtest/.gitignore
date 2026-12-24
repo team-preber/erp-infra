@@ -1,12 +1,8 @@
 # 측정 서버에서만 생기는 파일
 .env
-# 고치지 않은 공개 대시보드는 scripts/fetch-dashboards.sh로 받음. 직접 만들거나 고친 대시보드만 레포에 둠
+# 공개 대시보드는 scripts/fetch-dashboards.sh로 받음. 직접 만든 대시보드만 레포에 둠
 grafana/dashboards/*
 !grafana/dashboards/erp-distributed-lock.json
-!grafana/dashboards/jvm-micrometer.json
-!grafana/dashboards/kafka.json
-!grafana/dashboards/redis.json
-!grafana/dashboards/spring-cache.json
 
 # 실행 기록 (scripts/run-k6.sh가 실행마다 남김)
 results/

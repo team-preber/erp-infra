@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # grafana.com의 공개 대시보드를 받아 grafana/dashboards에 저장
-# 환경(ec2, eks) 선택을 넣어 고친 대시보드는 레포에 있어 받지 않음
 # 데이터 소스 입력값(${DS_...})을 provisioning의 Prometheus uid로 바꿔 바로 열리게 함
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)/grafana/dashboards"
@@ -14,6 +13,10 @@ DASHBOARDS=(
   "15757 k8s-views-global"       # EKS 클러스터 전체
   "15758 k8s-views-namespaces"   # EKS 네임스페이스(erp)별 파드
   "15760 k8s-views-pods"         # EKS 파드별 CPU, 메모리
+  "763 redis"                    # Redis 메모리, 키 개수, 캐시 적중률
+  "7589 kafka"                   # Kafka 토픽별 발행량, 소비량, 밀린 메시지 수 (소비하는 앱이 있어야 표시됨)
+  "4701 jvm-micrometer"          # 서비스별 JVM 힙, GC, 스레드 (erp-common 0.4.0 이상으로 배포된 서비스)
+  "21303 spring-cache"           # 서비스, 캐시 이름별 적중률 (Redis 캐시와 캐시 통계를 켠 서비스)
 )
 
 for entry in "${DASHBOARDS[@]}"; do
