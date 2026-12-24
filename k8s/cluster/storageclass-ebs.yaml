@@ -1,0 +1,12 @@
+# Kafka, Redis 데이터용 EBS gp3 디스크 (EKS Auto Mode 내장 EBS CSI 드라이버)
+# 파드가 놓일 AZ가 정해진 뒤 그 AZ에 디스크를 만듦. PVC를 지우면 디스크도 삭제됨
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: erp-gp3
+provisioner: ebs.csi.eks.amazonaws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete

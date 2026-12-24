@@ -4,6 +4,12 @@ port: 80
 
 jwt:
   enabled: false
+redis:
+  enabled: false
+kafka:
+  enabled: false
+metrics:
+  enabled: false
 
 # JVM 서비스용 공통 환경 변수는 web에 필요 없어 지움 (null이면 공통 값에서 빠짐)
 env:

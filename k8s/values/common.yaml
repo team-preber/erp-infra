@@ -10,3 +10,13 @@ env:
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
   JWT_PUBLIC_KEY_LOCATION: file:/keys/public.pem
   SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
+
+# Redis, Kafka 접속 정보 주입. 철거할 때는 먼저 false로 바꿔 서비스를 다시 배포
+redis:
+  enabled: true
+kafka:
+  enabled: true
+
+# JVM 지표 수집. 서비스 5개가 erp-common 0.4.0 이상으로 배포된 뒤 true로 바꿈
+metrics:
+  enabled: false

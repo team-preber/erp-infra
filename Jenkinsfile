@@ -1,6 +1,6 @@
 /*
  * erp-infra 파이프라인
- * - 브랜치(main, dev), PR: 배포 스크립트(deploy/*.sh) 문법 검사
+ * - 브랜치(main, dev), PR: 배포 스크립트(deploy/*.sh, kafka/*.sh) 문법 검사
  * - dev 브랜치: 배포 EC2에 SSH로 접속해 서버의 erp-infra를 이 커밋까지 반영 (deploy/sync.sh)
  *   compose.yml이 바뀌면 바뀐 서비스만 다시 만들고, nginx 설정이 바뀌면 nginx만 다시 만듦
  *   실패하면 서버는 이전 커밋으로 되돌아가고 빌드는 실패
@@ -21,7 +21,7 @@ pipeline {
     stages {
         stage('Validate') {
             steps {
-                sh 'for f in deploy/*.sh; do bash -n "$f"; done'
+                sh 'for f in deploy/*.sh kafka/*.sh; do bash -n "$f"; done'
             }
         }
 

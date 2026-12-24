@@ -1,0 +1,6 @@
+# 측정 서버에서만 생기는 파일
+.env
+grafana/dashboards/
+
+# 실행 기록 (scripts/run-k6.sh가 실행마다 남김)
+results/

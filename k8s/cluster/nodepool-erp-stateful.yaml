@@ -1,0 +1,49 @@
+# Redis, Kafka 전용 노드 풀 (m7i.large 1대)
+# 앱 파드가 늘어도 CPU, 메모리, 디스크를 나눠 쓰지 않도록 taint로 분리
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: erp-stateful
+spec:
+  template:
+    metadata:
+      labels:
+        workload: stateful
+    spec:
+      nodeClassRef:
+        group: eks.amazonaws.com
+        kind: NodeClass
+        name: private
+      taints:
+        - key: workload
+          value: stateful
+          effect: NoSchedule
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand"]
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values: ["m7i.large"]
+        # EBS 디스크는 AZ를 옮길 수 없음. 두 디스크가 다른 AZ에 생겨 노드가 2대 뜨지 않게 하나로 고정
+        - key: topology.kubernetes.io/zone
+          operator: In
+          values: ["ap-northeast-2a"]
+      # 노드 수명. 이 시간이 지나면 노드가 교체되며 Redis, Kafka가 잠시 멈춤
+      expireAfter: 336h
+  # 평소 1대(2 vCPU). 노드를 교체하는 동안만 2대까지 허용
+  limits:
+    cpu: "4"
+  # Redis, Kafka를 지워 노드가 비면 1분 뒤 정리
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 1m
+    # 새 OS 이미지(AMI) 등으로 인한 자동 교체를 막음. 교체되는 동안 Redis, Kafka가 멈추기 때문
+    # 빈 노드 정리는 허용해 철거 후 요금이 계속 나가지 않게 함
+    budgets:
+      - nodes: "0"
+        reasons: ["Drifted"]
+      - nodes: "1"
