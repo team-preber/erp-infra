@@ -17,6 +17,6 @@ redis:
 kafka:
   enabled: true
 
-# JVM 지표 수집. 서비스 5개가 erp-common 0.4.0 이상으로 배포된 뒤 true로 바꿈
+# 서비스 지표(JVM, 캐시, 분산 락, Outbox) 수집. erp-common 0.4.0 이상으로 배포된 서비스만 지표를 공개함
 metrics:
-  enabled: false
+  enabled: true
