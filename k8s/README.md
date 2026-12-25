@@ -130,6 +130,7 @@ EKS Auto Mode는 Karpenter를 AWS가 관리해 준다. Pending 파드의 request
 | PDB `maxUnavailable: 1` | `templates/pdb.yaml` | 노드 정리나 교체 때 한 서비스의 파드를 한 번에 하나만 내림 |
 | 두 AZ 분산 | `templates/deployment.yaml` topologySpreadConstraints | 같은 서비스 파드를 2a, 2b에 나눠 AZ 하나가 문제여도 유지 |
 | readiness 프로브 | `/actuator/health/readiness` | 준비된 파드에만 요청을 보냄 (Service, ALB 모두) |
+| liveness 프로브 | 10초마다, 5초 제한, 6번 실패 | 약 1분 동안 응답이 없을 때만 재시작해, 바쁠 뿐인 파드를 재시작하지 않음 |
 | startup 프로브 | 최대 3분 | JVM 기동 중에 liveness 실패로 재시작되지 않게 함 |
 | preStop 10초, 종료 대기 45초 | `templates/deployment.yaml` | 파드가 내려갈 때 Service와 ALB 대상에서 먼저 빠진 뒤 처리 중인 요청을 마치고 종료 |
 | 롤링 업데이트 maxSurge 1, maxUnavailable 0 | `templates/deployment.yaml` | 배포 중에도 파드 수가 줄지 않음 |

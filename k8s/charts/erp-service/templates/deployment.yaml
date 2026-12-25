@@ -104,8 +104,9 @@ spec:
             httpGet:
               path: {{ .Values.probes.livenessPath }}
               port: http
-            periodSeconds: 10
-            failureThreshold: 3
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
           {{- end }}
           lifecycle:
             preStop:
