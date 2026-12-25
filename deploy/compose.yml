@@ -12,7 +12,7 @@ x-app: &app
       max-file: "3"
 
 # JVM 옵션: 컨테이너 메모리의 60%를 힙으로, CPU 2개라 SerialGC, OOM이면 바로 종료해 재시작되게
-# erp-gateway, erp-user는 힙 밖 메모리까지 더하면 한도를 넘어 서비스 설정에서 따로 정한다.
+# erp-gateway, erp-user, erp-inventory는 힙 밖 메모리까지 더하면 한도를 넘어 서비스 설정에서 따로 정한다.
 x-java-env: &java-env
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
 
@@ -255,6 +255,10 @@ services:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8083 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     environment:
       <<: *db-client-env
+      # 공통 60%면 힙 최대 약 460MiB에 힙 밖 메모리(약 385MiB)가 더해져 한도 768MiB를 넘는다.
+      # 부하 중 힙 사용량이 약 220MiB까지라 힙을 320MiB로 묶고, 힙 밖 영역에도 상한을 둔다.
+      JAVA_TOOL_OPTIONS: "-Xmx320m -XX:MaxDirectMemorySize=64m -XX:ReservedCodeCacheSize=96m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
+      MALLOC_ARENA_MAX: "2"
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_inventory?sslmode=require
       DB_USERNAME: ${INVENTORY_DB_USERNAME}
       DB_PASSWORD: ${INVENTORY_DB_PASSWORD}
