@@ -56,6 +56,12 @@ probes:
   startupPath: /actuator/health
   readinessPath: /actuator/health/readiness
   livenessPath: /actuator/health/liveness
+  # 바빠서 응답이 늦은 파드를 재시작하지 않도록 약 1분 동안 계속 응답이 없을 때만 재시작
+  # 바쁜 파드로 가는 요청은 readiness(5초마다, 1초 제한, 3번 실패)가 먼저 막음
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
 
 # 파드 종료 시 Service 엔드포인트에서 빠질 시간을 벌고 나서 종료 신호를 받음
 preStopSleepSeconds: 10
