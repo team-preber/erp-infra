@@ -106,6 +106,8 @@ HPA는 `requests`를 기준으로 사용률을 계산하므로 `values.yaml`의 
 | 메모리 requests, limit | 768Mi, 768Mi | 같게 두어 메모리를 보장받고, 다른 파드 때문에 쫓겨나지 않게 함 |
 | JVM 힙 | 컨테이너 메모리의 60% (`MaxRAMPercentage=60`) | 나머지는 메타스페이스, 스레드 스택, 다이렉트 메모리 몫. OOM이면 바로 종료해 쿠버네티스가 다시 띄움 |
 | DB 커넥션 풀 | 파드당 5 | 파드가 최대(서비스 5개 x 8개)로 늘어도 200개로, RDS db.m7g.large 한도 안 |
+| DB 커넥션 대기 | 3초 | Gateway가 10초에 끊은 요청을 계속 기다리지 않고 빨리 버려 밀린 일이 쌓이지 않게 함 |
+| Kafka 재시도 | 18회 | 커넥션 대기를 줄인 만큼 늘려, DB가 약 3분 밀려도 메시지가 DLT로 가지 않게 함 |
 
 ### 3. 노드: EKS Auto Mode NodePool (`cluster/nodepool-erp-amd64.yaml`, `cluster/nodeclass-private.yaml`)
 

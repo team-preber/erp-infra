@@ -24,6 +24,16 @@ x-client-env: &client-env
   REDIS_HOST: redis
   REDIS_PASSWORD: ${REDIS_PASSWORD}
 
+# DB를 쓰는 서비스 공통 (erp-user는 application.yml에 같은 값이 있음)
+x-db-client-env: &db-client-env
+  <<: *client-env
+  # Gateway가 10초에 응답을 끊으므로 커넥션을 더 오래 기다려도 결과를 받을 클라이언트가 없음 (기본값 30초)
+  SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT: "3000"
+  # CONNECTIONTIMEOUT보다 짧아야 함 (기본값 5초)
+  SPRING_DATASOURCE_HIKARI_VALIDATIONTIMEOUT: "2000"
+  # Kafka 메시지는 기다리는 클라이언트가 없으므로 전처럼 DB가 약 3분 밀려도 DLT로 가지 않게 재시도를 늘림 (기본값 5회)
+  ERP_KAFKA_RETRY_MAXRETRIES: "18"
+
 # JVM 서비스 공통 헬스체크: 10초마다 확인, 5초 안에 응답이 없으면 실패, 연속 3번 실패하면 unhealthy
 # 기동 후 120초 동안의 실패는 횟수에 넣지 않음(JVM 기동 시간)
 # 이미지에 curl이 없어도 되도록 bash의 /dev/tcp로 /actuator/health를 호출하고
@@ -224,7 +234,7 @@ services:
       <<: *health
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8082 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     environment:
-      <<: *client-env
+      <<: *db-client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_item?sslmode=require
       DB_USERNAME: ${ITEM_DB_USERNAME}
       DB_PASSWORD: ${ITEM_DB_PASSWORD}
@@ -244,7 +254,7 @@ services:
       <<: *health
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8083 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     environment:
-      <<: *client-env
+      <<: *db-client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_inventory?sslmode=require
       DB_USERNAME: ${INVENTORY_DB_USERNAME}
       DB_PASSWORD: ${INVENTORY_DB_PASSWORD}
@@ -267,7 +277,7 @@ services:
       <<: *health
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8084 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     environment:
-      <<: *client-env
+      <<: *db-client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_procurement?sslmode=require
       DB_USERNAME: ${PROCUREMENT_DB_USERNAME}
       DB_PASSWORD: ${PROCUREMENT_DB_PASSWORD}
@@ -291,7 +301,7 @@ services:
       <<: *health
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8085 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '^HTTP/1\\.[01] 200 '"]
     environment:
-      <<: *client-env
+      <<: *db-client-env
       DB_URL: jdbc:postgresql://${RDS_HOST}:5432/erp_sales?sslmode=require
       DB_USERNAME: ${SALES_DB_USERNAME}
       DB_PASSWORD: ${SALES_DB_PASSWORD}
