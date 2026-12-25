@@ -9,7 +9,7 @@ KPI 정의서(2.2 부하 테스트 조건, 3.1 API별 응답 시간, 3.2 시스�
 | --- | --- | --- |
 | `smoke.js` | 파이프라인 확인 | 첫 화면 GET, 결과가 Prometheus와 Grafana에 쌓이는지 확인 |
 | `smoke-api.js` | 1. 스모크 | 모든 업무 엔드포인트를 1 VU로 한 번씩 호출. 구매 주문, 지점 발주의 등록부터 입고, 승인, 반려, 취소, 도착 확인까지 한 번씩 |
-| `breakpoint.js` | 2. 브레이크포인트 | 총 50 RPS에서 3분마다 50 RPS씩 올리다 KPI를 넘으면 멈춤. 처음부터 목표를 넘는 API는 `ABORT_EXCLUDE` 로 중단 대상에서 뺌 |
+| `breakpoint.js` | 2. 브레이크포인트 | 총 50 RPS에서 3분마다 50 RPS씩 올리다 KPI를 넘으면 멈춤. 처음부터 목표를 넘는 API는 `ABORT_EXCLUDE` 로 중단 대상에서 뺌. `ABORT_MODE=limit` 이면 KPI를 넘어도 서비스가 버틸 때까지 계속 올림 |
 | `load-users.js` | 3-1, 3-2. 부하 | 동시 사용자 250명(본사 50, 지점 200), 500명은 `VUS=500` |
 | `load-rps.js` | 3-3. 부하 | 읽기 200 RPS, 쓰기 50 RPS 고정 도착률. 입출고 단독 50 RPS도 이 파일로 |
 | `spike.js` | 4. 스파이크 | 250명에서 1,000명으로 급증해 3분, 다시 250명 |
@@ -38,6 +38,8 @@ cd /opt/erp-loadtest
 ./scripts/run-k6.sh ec2 breakpoint.js
 # 처음부터 목표를 넘는 API(현재 전사 재고 약 6초)는 중단 대상에서 빼고 판정 결과만 남김
 ./scripts/run-k6.sh ec2 breakpoint.js -e ABORT_EXCLUDE=stock_all,stock_warehouse
+# KPI와 상관없이 어디까지 버티는지 (실패율이나 못 보낸 반복 수가 한도를 넘으면 중단. 대상이 느려지거나 오류가 날 수 있음)
+./scripts/run-k6.sh ec2 breakpoint.js -e ABORT_MODE=limit -e START_RATE=100 -e MAX_RATE=600
 
 # 3-1. 동시 사용자 250명 (예열 5분 + 30분)
 ./scripts/run-k6.sh ec2 load-users.js
@@ -112,6 +114,9 @@ docker run --rm -v "$PWD/loadtest/scenarios:/scenarios:ro" -e BASE_URL=https://d
 | `START_RATE`, `STEP_RATE`, `STEP_DURATION`, `MAX_RATE` | `50`, `50`, `3m`, `1000` | breakpoint | 시작 처리량, 증가 폭, 단계 시간, 최대 처리량 |
 | `ABORT_DELAY` | `1m` | breakpoint | 부하 시작 직후 중단 판정을 미루는 시간. k6는 이 지연을 setup 포함 테스트 시작부터 재므로 세션 풀 setup 예상 시간(로그인 건수 / LOGIN_RATE x 1.5)을 더해 적용 |
 | `ABORT_EXCLUDE` | 빈 값 | breakpoint | 쉼표로 구분한 api 태그 목록. P95 판정은 하되 중단 대상에서만 뺌 (5xx와 타임아웃 중단 조건은 유지). 예: `stock_all,stock_warehouse` |
+| `ABORT_MODE` | `kpi` | breakpoint | `limit` 이면 P95 목표는 판정만 하고 `FAIL_RATE_LIMIT`, `DROPPED_LIMIT` 을 넘을 때만 멈춤 |
+| `FAIL_RATE_LIMIT` | 0.01 | breakpoint | `ABORT_MODE=limit` 의 중단 조건. 5xx와 타임아웃의 누적 비율 |
+| `DROPPED_LIMIT` | 10000 | breakpoint | `ABORT_MODE=limit` 의 중단 조건. VU가 모자라 보내지 못한 반복(`dropped_iterations`)의 누적 수 |
 | `BASE_VUS`, `SPIKE_VUS` | `250`, `1000` 또는 `BREAKPOINT_RATE` x 2, x 8 | spike | 평소 인원, 급증 인원 |
 | `STEADY`, `SPIKE`, `RECOVERY`, `SPIKE_RAMP` | `3m`, `3m`, `3m`, `10s` | spike | 각 구간 시간, 급증과 복귀에 걸리는 시간 |
 | `SMOKE_WRITES` | `1` | smoke-api | `0` 이면 조회만 |
@@ -144,7 +149,7 @@ docker run --rm -v "$PWD/loadtest/scenarios:/scenarios:ro" -e BASE_URL=https://d
 - 도착률 시나리오에서 세션 풀에 자기 세션이 없어 VU가 직접 로그인한 횟수는 `lazy_logins`, 로그인하지 못해 요청을 보내지 않은 횟수는 `session_unavailable`
 - setup 로그인은 `phase:setup` 태그가 붙어 KPI 판정에서 빠진다
 - load-users, load-rps, soak은 예열 구간 요청에 `phase:warmup` 태그가 붙고 threshold는 `phase:main` 만 본다
-- breakpoint만 threshold를 넘으면 바로 멈춘다(abortOnFail). `ABORT_EXCLUDE` 에 적은 api는 판정만 한다. 나머지 시나리오는 판정만 한다
+- breakpoint만 threshold를 넘으면 바로 멈춘다(abortOnFail). `ABORT_EXCLUDE` 에 적은 api와 `ABORT_MODE=limit` 의 P95 목표는 판정만 한다. 나머지 시나리오는 판정만 한다
 - breakpoint는 판정 유예(ABORT_DELAY)가 끝난 직후에는 표본이 적어 한두 건의 느린 응답으로 멈출 수 있다. k6 threshold에는 최소 표본 수 조건이 없어 유예 시간으로만 조절한다
 - breakpoint의 중단 판정은 테스트 시작부터의 누적 P95라서 실제로 꺾인 시점보다 늦게 멈춘다. 임계점은 중단 시각이 아니라 Grafana에서 P95가 꺾여 오르기 시작한 단계의 처리량으로 읽는다
 - 도착률 시나리오(breakpoint, load-rps)는 VU 상한을 넘겨 늘리지 않는다. VU가 모자라 목표 처리량을 못 맞추면 `dropped_iterations` 로 드러나며, 이것이 도착률 방식의 정상 동작이다
