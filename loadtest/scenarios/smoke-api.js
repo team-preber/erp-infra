@@ -3,19 +3,22 @@
 //   구매 주문, 지점 발주는 등록부터 확정, 입고, 승인, 반려, 취소, 도착 확인까지 한 번씩 진행
 //   역할 권한도 몇 개 확인 (지점의 구매 주문 조회, 본사 직원의 발주 승인, 본사의 관리자 API는 403)
 //   KPI 목표는 판정만 하고 중단하지 않음
+//   승인, 도착 확인, 구매 입고는 서버 설정(STOCK_SAGA_ENABLED)에 따라 200(바로 끝남) 또는 202(접수)로 답하므로 둘 다 받고, 202면 끝날 때까지 상세를 조회
+//   -e SAGA_WAIT=60 은 202를 받은 뒤 끝나기를 기다리는 최대 시간(초)
 //   -e SMOKE_WRITES=0 이면 쓰기 요청(등록, 확정, 입고, 승인, 조정, 출고, 로그아웃)을 빼고 조회만 확인
 //
 // 제외: 비밀번호 변경, 관리자(ADMIN) 계정 관리 쓰기, 부품, 분류, 창고, 공급사 마스터 등록과 수정
 //   (시드 계정과 마스터 데이터를 바꾸면 다른 시나리오의 시드 규칙이 깨지므로)
-import { group, check } from 'k6';
+import { group, check, sleep } from 'k6';
 import { Counter } from 'k6/metrics';
-import { kpiThresholds } from './lib/config.js';
+import { kpiThresholds, intEnv } from './lib/config.js';
 import { Session } from './lib/auth.js';
 import { request } from './lib/http.js';
 import { hqAccount, branchAccountByNumber, branchWarehouseId, branchItems, randomHotItemId, seoulDate, uniqueKey, S } from './lib/seed.js';
 
 const smokeFailures = new Counter('smoke_failures');
 const WRITES = (__ENV.SMOKE_WRITES || '1') !== '0';
+const SAGA_WAIT = intEnv('SAGA_WAIT', 60);
 
 export const options = {
   scenarios: {
@@ -49,6 +52,26 @@ function expectStatus(name, result, status) {
     smokeFailures.add(1, { step: name });
     console.error(`[smoke] ${name}: ${status} 기대, 실제 ${result.status} ${result.code || ''}`);
   }
+}
+
+// 재고를 반영하는 요청이 done 상태로 끝나는지 확인
+//   200이면 응답에서 바로, 202면 응답이 processing 상태인지 보고 1초마다 상세를 조회해 done이 될 때까지 기다림
+//   재고 반영이 거절되면 processing도 done도 아닌 처리 전 상태로 돌아가므로 바로 실패로 본다
+function expectStockApplied(name, result, { processing, done, detail }) {
+  if (result.status !== 202) {
+    return expectOk(name, result, (data) => data && data.status === done);
+  }
+  if (!expectOk(`${name} 접수`, result, (data) => data && data.status === processing)) {
+    return null;
+  }
+  const startedAt = Date.now();
+  let last = result;
+  while (last.ok && last.data && last.data.status === processing && Date.now() - startedAt < SAGA_WAIT * 1000) {
+    sleep(1);
+    last = detail();
+  }
+  console.log(`[smoke] ${name}: 접수 뒤 ${((Date.now() - startedAt) / 1000).toFixed(1)}초에 ${last.data ? last.data.status : last.status}`);
+  return expectOk(name, last, (data) => data && data.status === done);
 }
 
 const isPage = (data) => data && Array.isArray(data.content) && typeof data.totalElements === 'number';
@@ -154,8 +177,8 @@ export default function () {
     const created = expectOk('구매 주문 등록', newOrder('스모크 테스트 입고'), (data) => data && data.id);
     if (created) {
       expectOk('구매 주문 확정', hqStaff.post(`/api/v1/purchase-orders/${created.id}/confirm`, 'po_confirm'));
-      expectOk('구매 입고', hqStaff.post(`/api/v1/purchase-orders/${created.id}/receive`, 'po_receive', { receiptDate: today, receiptMemo: '스모크 테스트' }),
-        (data) => data && data.status === 'RECEIVED');
+      expectStockApplied('구매 입고', hqStaff.post(`/api/v1/purchase-orders/${created.id}/receive`, 'po_receive', { receiptDate: today, receiptMemo: '스모크 테스트' }),
+        { processing: 'RECEIVING', done: 'RECEIVED', detail: () => hqStaff.get(`/api/v1/purchase-orders/${created.id}`, 'po_detail') });
     }
     const toCancel = expectOk('구매 주문 등록(취소용)', newOrder('스모크 테스트 취소'), (data) => data && data.id);
     if (toCancel) {
@@ -185,13 +208,13 @@ export default function () {
       const before = detailOf(hqStaff, toApprove.id);
       if (before) {
         expectStatus('본사 직원의 발주 승인', hqStaff.post(`/api/v1/sales-orders/${toApprove.id}/approve`, 'so_approve', { version: before.version }, { expect: [403] }), 403);
-        expectOk('발주 승인', hqManager.post(`/api/v1/sales-orders/${toApprove.id}/approve`, 'so_approve', { version: before.version }),
-          (data) => data && data.status === 'APPROVED');
+        expectStockApplied('발주 승인', hqManager.post(`/api/v1/sales-orders/${toApprove.id}/approve`, 'so_approve', { version: before.version }),
+          { processing: 'APPROVING', done: 'APPROVED', detail: () => hqStaff.get(`/api/v1/sales-orders/${toApprove.id}`, 'so_detail') });
         const approved = detailOf(branchStaff, toApprove.id);
         if (approved) {
-          expectOk('발주 도착 확인', branchStaff.post(`/api/v1/sales-orders/${toApprove.id}/receive`, 'so_receive', {
+          expectStockApplied('발주 도착 확인', branchStaff.post(`/api/v1/sales-orders/${toApprove.id}/receive`, 'so_receive', {
             version: approved.version, arrivalDate: today, arrivalMemo: '스모크 테스트',
-          }), (data) => data && data.status === 'RECEIVED');
+          }), { processing: 'RECEIVING', done: 'RECEIVED', detail: () => branchStaff.get(`/api/v1/sales-orders/${toApprove.id}`, 'so_detail') });
         }
       }
     }

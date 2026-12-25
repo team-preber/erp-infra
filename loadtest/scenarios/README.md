@@ -115,6 +115,7 @@ docker run --rm -v "$PWD/loadtest/scenarios:/scenarios:ro" -e BASE_URL=https://d
 | `BASE_VUS`, `SPIKE_VUS` | `250`, `1000` 또는 `BREAKPOINT_RATE` x 2, x 8 | spike | 평소 인원, 급증 인원 |
 | `STEADY`, `SPIKE`, `RECOVERY`, `SPIKE_RAMP` | `3m`, `3m`, `3m`, `10s` | spike | 각 구간 시간, 급증과 복귀에 걸리는 시간 |
 | `SMOKE_WRITES` | `1` | smoke-api | `0` 이면 조회만 |
+| `SAGA_WAIT` | `60` | smoke-api | 재고 반영 요청이 202(접수)로 답했을 때 끝나기를 기다리는 최대 시간(초) |
 
 ## 판정 기준
 
