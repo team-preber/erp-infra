@@ -51,11 +51,12 @@ x-metrics-agent-config: &metrics-agent-config |
     - job_name: kafka
       static_configs:
         - targets: ["kafka-exporter:9308"]
-    # erp-common 0.4.0 이상으로 배포된 서비스부터 수집된다. erp-gateway는 공통 모듈을 쓰지 않아 제외한다.
+    # erp-common 0.4.0 이상으로 배포된 서비스부터 수집된다. erp-gateway는 공통 모듈 없이 직접 지표를 내보낸다.
     - job_name: jvm
       metrics_path: /actuator/prometheus
       static_configs:
         - targets:
+            - erp-gateway:8080
             - erp-user:8081
             - erp-item:8082
             - erp-inventory:8083
