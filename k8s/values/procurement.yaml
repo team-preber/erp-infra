@@ -7,3 +7,5 @@ env:
   USER_URL: http://erp-user:8081
   ITEM_URL: http://erp-item:8082
   INVENTORY_URL: http://erp-inventory:8083
+  # 입고의 재고 반영을 Kafka 메시지로 처리. "false"로 되돌릴 때는 RECEIVING 주문이 없어야 함
+  STOCK_SAGA_ENABLED: "true"
