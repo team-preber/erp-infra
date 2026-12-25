@@ -10,6 +10,12 @@ env:
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
   JWT_PUBLIC_KEY_LOCATION: file:/keys/public.pem
   SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
+  # Gateway가 10초에 응답을 끊으므로 커넥션을 더 오래 기다려도 결과를 받을 클라이언트가 없음 (기본값 30초)
+  SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT: "3000"
+  # CONNECTIONTIMEOUT보다 짧아야 함 (기본값 5초)
+  SPRING_DATASOURCE_HIKARI_VALIDATIONTIMEOUT: "2000"
+  # Kafka 메시지는 기다리는 클라이언트가 없으므로 전처럼 DB가 약 3분 밀려도 DLT로 가지 않게 재시도를 늘림 (기본값 5회)
+  ERP_KAFKA_RETRY_MAXRETRIES: "18"
 
 # Redis, Kafka 접속 정보 주입. 철거할 때는 먼저 false로 바꿔 서비스를 다시 배포
 redis:
