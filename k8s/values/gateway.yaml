@@ -1,10 +1,6 @@
 name: erp-gateway
 port: 8080
 
-# 공통 모듈을 쓰지 않아 /actuator/prometheus가 없음. 게이트웨이에 지표를 추가하면 이 설정을 지움
-metrics:
-  enabled: false
-
 service:
   annotations:
     # ALB 대상 그룹 헬스체크 경로
